@@ -41,6 +41,8 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
   unchanged.
 - Every published jar (binary, sources, javadoc) now carries the repository `LICENSE` and
   `NOTICE.md` in `META-INF/`.
+- **Breaking for callers outside a coroutine:** `ZSubjectOf<T>.send(value)` (BankaiUDF) is
+  now a `suspend` function (see *Fixed*); it used to compile anywhere and do nothing.
 - The deprecated `ReducerForActionType` alias's quick fix now imports this package's
   `TypedReducer` instead of the upstream `org.reduxkotlin` one.
 

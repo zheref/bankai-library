@@ -102,6 +102,9 @@ class DateExtensionsTests {
     /**
      * Runs [block] with the JVM default zone pinned to [zoneId], so the result does not
      * depend on the machine running the test.
+     *
+     * The default zone is JVM-wide state: this class has to run serially. The build runs
+     * tests that way today; if parallel execution is ever turned on, lock or isolate it.
      */
     private fun <T> withSystemDefaultZone(zoneId: String, block: () -> T): T {
         val previous = java.util.TimeZone.getDefault()

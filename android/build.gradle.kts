@@ -8,6 +8,10 @@ val bankaiVersion = providers.gradleProperty("bankaiVersion").get()
 // the repository's MIT licence, and NOTICE.md for the adapted MIT code in BankaiUDF.
 val licenseFile = rootProject.file("../LICENSE")
 val noticeFile = rootProject.file("NOTICE.md")
+// Gradle skips a missing copy source without a word, which would ship jars with no notice.
+listOf(licenseFile, noticeFile).forEach {
+    require(it.isFile) { "Missing ${it.path}: every published jar must carry the licence and the notice." }
+}
 
 // Remote publishing is opt-in: credentials in the environment are not enough on their own,
 // so a shell with a token exported can't make `./gradlew publish` live by accident.
