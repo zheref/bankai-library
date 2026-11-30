@@ -65,7 +65,10 @@ package's scope and stay in zheref/Bankai.
   `ConvenienceTests` keeps a JUnit 4 `@get:Rule` that has no effect under JUnit Jupiter;
   and `createStore`'s "no dispatch while reducing" check stays commented out, so a
   dispatch from inside a reducer (or from another thread mid-dispatch) isn't rejected.
-  The `dispatch` KDoc says so.
+  The `dispatch` KDoc says so. That gap loses state: a nested dispatch from a reducer is
+  overwritten by the outer reducer's result. `CreateStoreTests` pins it as a known
+  inherited gap (`testANestedDispatchFromAReducerIsOverwrittenByTheOuterResult`), to be
+  flipped when the guard is restored.
 
 ## Ported after the seed
 

@@ -6,6 +6,12 @@ package io.zheref.bankai.core.flags
 public enum class FeatureFlagState {
     ENABLED,
     DISABLED,
+
+    /**
+     * The flag is known and has been assigned, but its value is not decided yet (e.g. a
+     * remote configuration has not answered). Distinct from no assignment at all, which
+     * [FeatureFlagService.state] reports as `null`.
+     */
     UNDETERMINED,
 }
 
@@ -35,6 +41,11 @@ public interface FeatureFlagService {
 
     /**
      * The current state of [flag], or `null` when nothing is assigned to it.
+     *
+     * `null` means the service has never heard of the flag: no assignment was seeded or
+     * [change]d. [FeatureFlagState.UNDETERMINED] is an assignment: the flag is known and
+     * its value is pending. Neither counts as enabled for [enabledResolver]; callers that
+     * must tell "unknown flag" from "not decided yet" read [state].
      */
     public fun state(flag: FeatureFlag): FeatureFlagState?
 

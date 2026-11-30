@@ -119,9 +119,11 @@ class CreateStoreTests {
         assertFailsWith<IllegalArgumentException> { store.dispatch { } }
     }
 
-    // Pins the seed's current behaviour: the "may not dispatch while reducing" guard is
-    // commented out in CreateStore.kt, so a nested dispatch from a reducer does not
-    // throw and its state is overwritten by the outer reducer's result.
+    // Pins a KNOWN GAP inherited from the seed, not a behaviour to rely on: the "may not
+    // dispatch while reducing" guard is commented out in CreateStore.kt, so a nested
+    // dispatch from a reducer does not throw and its state is overwritten by the outer
+    // reducer's result. Listed under "Inherited and left as-is" in PROVENANCE.md; when
+    // the guard is restored, this test should expect the dispatch to throw instead.
     @Test
     fun testANestedDispatchFromAReducerIsOverwrittenByTheOuterResult() {
         lateinit var store: Store<Int>
