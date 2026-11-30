@@ -93,5 +93,8 @@ npm ci
 npm run typecheck && npm test && npm run build
 ```
 
+Developing needs Node 20.19+, 22.12+ or 24+: the test runner (vitest 4) brings in vite 8,
+whose `engines` start there. Using the package needs only Node 20+.
+
 Where each module was ported from, and every deliberate difference:
 [PROVENANCE.md](PROVENANCE.md). Third-party notices: [NOTICE.md](NOTICE.md).

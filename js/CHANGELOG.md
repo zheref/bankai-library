@@ -18,3 +18,11 @@ All notable changes to `@zheref/bankai-core`. Tags are `js/vX.Y.Z`.
   when the flow ends, an optional bounded buffer and an `AbortSignal`.
 - The package name is a placeholder until the maintainer rules on it; `"private": true`
   keeps `npm publish` from running under a provisional name.
+
+### Security
+
+- Development only: vitest `3.2.7` → `4.1.12`, which clears the three `npm audit`
+  findings that came through it (critical: tinypool prototype pollution,
+  GHSA-5gmw-xhrv-c9v3 and GHSA-85c8-ppgw-ccpr; moderate: `@vitest/mocker`,
+  GHSA-82fw-gwwq-j7x9 and GHSA-qxg6-89mg-rqv8). vitest 5 was not taken: its `engines`
+  drop Node 20. The published package is unaffected; it has no runtime dependencies.
