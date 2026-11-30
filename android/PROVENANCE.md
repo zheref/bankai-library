@@ -32,9 +32,12 @@ package's scope and stay in zheref/Bankai.
   distribution, sha256-verified. `distributionSha256Sum` pins it, and CI validates the jar.
 - The foojay toolchain resolver moved from 0.5.0 to 1.0.0 (that consumer's version), since
   0.5.0 predates Gradle 9.
-- Unchanged: Kotlin 2.3.20, `jvmToolchain(17)`, kotlinx-datetime 0.7.1,
-  kotlinx-coroutines 1.6.4, and the `-opt-in=kotlin.time.ExperimentalTime` flag on
-  BankaiCore.
+- Unchanged: Kotlin 2.3.20, `jvmToolchain(17)`, kotlinx-datetime 0.7.1, and the
+  `-opt-in=kotlin.time.ExperimentalTime` flag on BankaiCore.
+- **kotlinx-coroutines moved from 1.6.4 (2022) to 1.10.2**, the latest 1.10 patch, for
+  both `-core` and `-test`. The seed pinned 1.6.4 in each module; the version is now
+  declared once, as `coroutinesVersion` in `gradle.properties`, beside `bankaiVersion`.
+  Every existing test passes unchanged on 1.10.2.
 - **Public-API dependencies are `api`.** The seed had them `implementation`:
   `kotlinx-datetime` in BankaiCore and `kotlinx-coroutines-core` in BankaiUDF. Their
   types appear in public signatures (`asLocalTime(): LocalTime`, `createFlow(…): Flow<T>`),

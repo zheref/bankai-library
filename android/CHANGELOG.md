@@ -33,9 +33,11 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
   the seed).
 - `kotlinx-datetime` (BankaiCore) and `kotlinx-coroutines-core` (BankaiUDF) are now `api`
   (POM `compile` scope), because their types are part of the public API.
-- `BankaiCore` now depends on `kotlinx-coroutines-core` 1.6.4 as `api` (the version
-  BankaiUDF already uses), because `RepositoryFlow` exposes `Flow`, `Job` and
-  `CoroutineScope`.
+- `BankaiCore` now depends on `kotlinx-coroutines-core` as `api`, because
+  `RepositoryFlow` exposes `Flow`, `Job` and `CoroutineScope`.
+- `kotlinx-coroutines-core` and `-test` move from 1.6.4 to 1.10.2 in both artifacts. The
+  version is declared once (`coroutinesVersion` in `gradle.properties`), so the package
+  carries one coroutines version. Consumers resolve at least 1.10.2.
 - Remote publishing is opt-in: the `GitHubPackages` repository is registered only with
   `-PpublishRemote=true` as well as `GITHUB_ACTOR` and `GITHUB_TOKEN`, so credentials in
   the environment no longer make `./gradlew publish` live. `publishToMavenLocal` is

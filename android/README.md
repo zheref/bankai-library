@@ -9,9 +9,10 @@ Two pure-JVM Kotlin artifacts, released together under one version:
 
 Both target JDK 17 bytecode (class-file version 61), so Android modules on
 `JavaVersion.VERSION_17` can consume them. They're compiled with Kotlin 2.3.20, so
-consumers need **Kotlin 2.2 or newer** to read their metadata. `kotlinx-datetime`
-(BankaiCore) and `kotlinx-coroutines-core` (both artifacts, one version) appear in public
-signatures, so they're published as `compile`-scope (`api`) dependencies.
+consumers need **Kotlin 2.2 or newer** to read their metadata. `kotlinx-datetime` 0.7.1
+(BankaiCore) and `kotlinx-coroutines-core` 1.10.2 (both artifacts, one version, set once
+as `coroutinesVersion` in `gradle.properties`) appear in public signatures, so they're
+published as `compile`-scope (`api`) dependencies.
 
 ## Install
 
