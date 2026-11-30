@@ -64,6 +64,67 @@ package's scope and stay in zheref/Bankai.
   dispatch from inside a reducer (or from another thread mid-dispatch) isn't rejected.
   The `dispatch` KDoc says so.
 
+## Ported after the seed
+
+To bring `BankaiCore` to parity with the other stacks, these modules were ported from the
+Swift and TypeScript packages of this monorepo. The Swift files are the
+[zheref/BankaiCore](https://github.com/zheref/BankaiCore) seed at `b056f5c` (see
+`apple/PROVENANCE.md`); the TypeScript files are that package's port of the same commit
+(see `js/PROVENANCE.md`). Where the TypeScript port fixed a Swift defect, this port
+follows the TypeScript behaviour.
+
+| Kotlin file (`BankaiCore/src/main/kotlin/`) | Ported from (Swift) | Ported from (TypeScript) | Seed commit |
+| --- | --- | --- | --- |
+| `flags/FeatureFlags.kt` | `apple/Sources/BankaiCore/FeatureFlags.swift` | `js/src/featureFlags.ts` (`InMemoryFeatureFlagService`) | `b056f5c` |
+| `ops/OpStack.kt` | `apple/Sources/BankaiCore/OpStack.swift` | `js/src/opStack.ts` | `b056f5c` |
+| `utils/ListGroup.kt` | `apple/Sources/BankaiCore/ListGroup.swift` | `js/src/listGroup.ts` | `b056f5c` |
+| `utils/Printable.kt` | `apple/Sources/BankaiCore/Printable.swift` | `js/src/listGroup.ts` | `b056f5c` |
+| `parity/Date+Extensions.kt` (additions) | `apple/Sources/BankaiCore/Date+Extensions.swift`, `StandardExtensions.swift` (`oneDayOut`) | `js/src/time.ts` | `b056f5c` |
+| `parity/Duration+Extensions.kt` | `apple/Sources/BankaiCore/StandardExtensions.swift` (`readable`, `converted(to:)`), `Date+Extensions.swift` (`digitalDuration`) | `js/src/time.ts` | `b056f5c` |
+| `utils/StandardExtensions.kt` (`weeks`, `months`, `years`) | `apple/Sources/BankaiCore/StandardExtensions.swift` | `js/src/time.ts` (`Duration`) | `b056f5c` |
+| `utils/Collections.kt` (`first(n)`, `bisect`) | `apple/Sources/BankaiCore/Collections+Extensions.swift` | `js/src/collections.ts` | `b056f5c` |
+| `repository/Repository.kt` | `apple/Sources/BankaiCore/Repository.swift`, `Repository+Core.swift`, `ARepositoryOf.swift` | `js/src/repository.ts` | `b056f5c` |
+| `repository/RepositoryFlow.kt` | `apple/Sources/BankaiCore/RepositoryFlow.swift` | `js/src/repository.ts` | `b056f5c` |
+
+The tests port `js/test/core.test.ts` and `js/test/repository.test.ts` (themselves ports
+of `StandardExtensionsTests.swift`, `DateExtensionsTests.swift`, `RepositoryTests.swift`
+and `RepositoryFlowTests.swift`) and add coverage for the rest.
+
+### Deliberate differences
+
+- **Values are immutable.** Swift's `OpStack` and `ListGroup` are structs with `mutating`
+  methods; here they are data classes whose mutators return a new value (`pushing`,
+  `completed`, `failed`; `appending`, `removingAt`, `replacing`), so they fit a Redux state
+  or a `StateFlow`. `FeatureFlagAssignment.state` is a `val` too. `ListGroup` uses Kotlin's
+  `size` and `isEmpty()` for Swift's `count` and `isEmpty`.
+- **`Printable` is optional for `ListGroup` keys.** Kotlin can't make `String` conform to an
+  interface, so a `ListGroup` accepts any key and names the group with
+  `printableDescription` when the key is `Printable`, `toString()` otherwise.
+- **Dates take a zone and a clock.** Every helper takes a `TimeZone` (system default, as
+  Swift uses `Calendar.current`); `todayAt`, `isWithinLast` and `isWithinNext` take a
+  `kotlin.time.Clock` (`Clock.System`). Durations are `kotlin.time.Duration`, and
+  `CalendarUnit` stands in for `Calendar.Component`.
+- **TypeScript fixes kept:** `readable()` pluralises with `count != 1` ("0 seconds"),
+  abbreviates minutes and seconds as `min`/`sec`, and uses 30/365-day bucket edges, so it
+  never reads "0 months" or "0 years". In the repository, `onlyLocally` skips the remotes,
+  a repository without remotes completes, a failed retrieve or pull stops the fetch,
+  `save` honours `attemptPush`, the local source's list is never mutated, and a flow has
+  one consumer (a second `run`/`snapshots`/collection throws).
+- **`RepositoryFlow` runs on coroutines.** `run(scope)` launches in the caller's scope and
+  returns its `Job`; Combine's `republish()` becomes `snapshots()`, a cold `Flow` that
+  throws `RepoSyncError`. The body runs in the consumer's scope and is cancelled when the
+  consumer stops or the flow completes, where Swift and TypeScript let it run on.
+  Cancellation is never wrapped as a `RepoSyncError`; any other exception escaping the
+  body (a timeout included) fails the flow. The `SnapshotReceiver` is handed to the body
+  only: `RepositoryFlow` doesn't implement it, as the Swift and TypeScript ones do.
+- **`RepoSyncError`** is a sealed `Exception` (`FailedStoring`, `FailedPushing`,
+  `FailedRetrieving`, `FailedPulling`) carrying `originalError` as its `cause`.
+- **Not ported:** `Codable` conformances (no serialization library here); `subscript(safe:)`
+  (`getOrNull` is in the standard library); `removingTimeInterval` (`instant - duration`);
+  `dateComponents`/`DateComponents.asDate`; `Optional: Comparable`; `String.randomUUID`;
+  the Combine timers and schedulers in `TimedData.swift` and `AnyScheduler.swift`; and the
+  debug `print` calls.
+
 ## Not seeded
 
 - `zheref/bankai-core` (archived) is the legacy version of Hatsu/Nen, not a component

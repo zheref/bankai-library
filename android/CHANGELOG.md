@@ -10,6 +10,21 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
 - `BankaiCore` and `BankaiUDF`, seeded from zheref/BankaiAndroid@abe302d, built as one
   Gradle build with `maven-publish` (see PROVENANCE.md). Proposed first release:
   `android/v0.1.0`.
+- `BankaiCore` reaches parity with the Swift and TypeScript cores (ported files are listed
+  in PROVENANCE.md):
+  - Feature flags: `FeatureFlag`, `FeatureFlagState`, `FeatureFlagAssignment`,
+    `FeatureFlagService`, `InMemoryFeatureFlagService`.
+  - `OpStack`, `Op`, `OpStatus`, `OpError`; `ListGroup` and `Printable`.
+  - `Instant.startOfDay`, `businessStartOfDay`, `Instant.todayAt`, `isWithinLast`,
+    `isWithinNext`, `oneDayOut`, `hoursUponDay`, `minutesUponDay`, `digitalTime`;
+    `Duration.readable`, `digitalDuration`, `inWhole` with `CalendarUnit`;
+    `Int.weeks`, `Int.months`, `Int.years`; `List.first(n)`, `Iterable.bisect` and
+    `Bisection`.
+  - `Repository`, `RepositoryFlow`, `RepoSnapshot`, `RepoSyncError`, `SnapshotReceiver`
+    and the `Filter`, `Traceable`, `DataSource`, `LocalDataSource`, `RemoteDataSource`
+    interfaces.
+- Tests for BankaiUDF's Redux core (`createStore`, typed and same-thread-enforced stores,
+  `applyMiddleware`, `combineReducers`, `compose`, thunks), which shipped untested.
 
 ### Changed
 
@@ -17,6 +32,9 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
   the seed).
 - `kotlinx-datetime` (BankaiCore) and `kotlinx-coroutines-core` (BankaiUDF) are now `api`
   (POM `compile` scope), because their types are part of the public API.
+- `BankaiCore` now depends on `kotlinx-coroutines-core` 1.6.4 as `api` (the version
+  BankaiUDF already uses), because `RepositoryFlow` exposes `Flow`, `Job` and
+  `CoroutineScope`.
 - Remote publishing is opt-in: the `GitHubPackages` repository is registered only with
   `-PpublishRemote=true` as well as `GITHUB_ACTOR` and `GITHUB_TOKEN`, so credentials in
   the environment no longer make `./gradlew publish` live. `publishToMavenLocal` is

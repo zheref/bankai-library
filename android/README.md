@@ -4,14 +4,14 @@ Two pure-JVM Kotlin artifacts, released together under one version:
 
 | Artifact | Purpose |
 | --- | --- |
-| `io.zheref.bankai.core:BankaiCore` | Core utilities: string and collection helpers, thread helpers, date/time parity extensions (kotlinx-datetime), `ZBinding` and other parity types. |
+| `io.zheref.bankai.core:BankaiCore` | Core primitives shared with the Swift and TypeScript packages: feature flags, operation tracking (`OpStack`), grouped lists (`ListGroup`), a local-first `Repository` over coroutines, date and duration helpers (kotlinx-datetime, `kotlin.time`), string and collection helpers, thread helpers, `ZBinding` and other parity types. |
 | `io.zheref.bankai.udf:BankaiUDF` | Unidirectional data flow: a Redux-style `Store` (`createStore`, `createSameThreadEnforcedStore`, typed variants), `applyMiddleware`, `combineReducers`, thunks, and `createFlow` over coroutines. Depends on `BankaiCore`. |
 
 Both target JDK 17 bytecode (class-file version 61), so Android modules on
 `JavaVersion.VERSION_17` can consume them. They're compiled with Kotlin 2.3.20, so
 consumers need **Kotlin 2.2 or newer** to read their metadata. `kotlinx-datetime`
-(BankaiCore) and `kotlinx-coroutines-core` (BankaiUDF) appear in public signatures, so
-they're published as `compile`-scope (`api`) dependencies.
+(BankaiCore) and `kotlinx-coroutines-core` (both artifacts, one version) appear in public
+signatures, so they're published as `compile`-scope (`api`) dependencies.
 
 ## Install
 
@@ -23,6 +23,19 @@ dependencies {
 ```
 
 Add the repository the release was published to (see *Publishing* below).
+
+## What's in BankaiCore
+
+| Package (`io.zheref.bankai.core.…`) | Contents |
+| --- | --- |
+| `flags` | `FeatureFlag`, `FeatureFlagState`, `FeatureFlagAssignment`, the `FeatureFlagService` interface and `InMemoryFeatureFlagService`. |
+| `ops` | `Op`, `OpStatus`, `OpError` and `OpStack`: an immutable stack of operations that counts progress, collects failure messages and resets once everything resolves. |
+| `repository` | `Repository` over a `LocalDataSource` and any number of `RemoteDataSource`s. `fetch` delivers the local snapshot, then one snapshot per remote merged by `Traceable.updatedAt`, through a one-shot `RepositoryFlow`: `onLocal`/`onRemote`/`onFailure`/`onCompletion` + `run(scope)`, or `snapshots()` as a `Flow`. `save` stores, then pushes. Failures are `RepoSyncError`. |
+| `parity` | `Instant` helpers (`startOfDay`, `endOfDay`, `businessStartOfDay`, `Instant.todayAt`, `isWithinLast`/`isWithinNext`, `oneDayOut`, `hoursUponDay`, `minutesUponDay`, `digitalTime`, …), each taking a `TimeZone` and, where it reads the clock, a `kotlin.time.Clock`. `Duration.readable()`, `digitalDuration()` and `inWhole(CalendarUnit)`. `ZBinding`, `Result` and the `Z…` typealiases. |
+| `utils` | `ListGroup` and `Printable`; `listMixing`, `plusElementsOf`, `List.first(n)`, `Iterable.bisect`; `Int.seconds`/`minutes`/`weeks`/`months`/`years`; `camelCase`; thread helpers. |
+
+Months are 30 days and years 365 days wherever a duration is built or read, as in the
+Swift and TypeScript packages.
 
 ### Moving off the `bankai/` submodule
 
