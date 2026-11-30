@@ -126,8 +126,25 @@ public class Repository<V : Traceable<*>, F : Filter>(
      * Stores [items] locally, then pushes them to every remote in order unless
      * [attemptPush] is `false`.
      *
+     * Failures are thrown, as the Swift and TypeScript `save` throw: the caller catches
+     * [RepoSyncError] (or wraps the call, e.g. in `runCatching`) where it wants a value or
+     * a state. Anything a source throws while the save is active is wrapped, `Error`s and
+     * a source's own `withTimeout` included.
+     *
+     * **Cancellation** rolls nothing back. Each step is committed once its source
+     * returns, so when the calling coroutine is cancelled mid-save:
+     * - during [LocalDataSource.store], the local source sees the cancellation, and
+     *   whether it kept anything is up to it; nothing is pushed;
+     * - during a remote's [RemoteDataSource.push], the local store and every remote
+     *   before it are committed, that remote sees the cancellation and decides what it
+     *   applied, and the remotes after it are never pushed.
+     *
+     * Either way `save` ends with the cancellation, never a [RepoSyncError]. Save again
+     * to bring the remaining remotes up to date.
+     *
      * @throws RepoSyncError.FailedStoring when the local source fails; nothing is pushed.
-     * @throws RepoSyncError.FailedPushing at the first remote that fails.
+     * @throws RepoSyncError.FailedPushing at the first remote that fails; the local store
+     * and the remotes before it stay committed, and the remotes after it are not pushed.
      */
     public suspend fun save(items: List<V>, attemptPush: Boolean = true) {
         try {

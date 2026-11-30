@@ -9,10 +9,15 @@ import io.zheref.bankai.core.repository.RepoSyncError
 import io.zheref.bankai.core.repository.Repository
 import io.zheref.bankai.core.repository.RepositoryFlow
 import io.zheref.bankai.core.repository.Traceable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import java.time.Month
@@ -283,6 +288,36 @@ class RepositoryTests {
         override val label = "remote"
         override suspend fun pull(filter: TestFilter?): List<TestObject> = pull()
         override suspend fun push(items: List<TestObject>) = push()
+    }
+
+    // Pins save's documented cancellation semantics: nothing is rolled back. The local
+    // store and the remotes already pushed stay committed, the remote being pushed sees the
+    // cancellation, later remotes are never reached, and the caller gets the cancellation,
+    // not a RepoSyncError.
+    @Test
+    fun testCancellingSaveMidPushKeepsWhatWasCommittedAndSkipsTheRest() = runTest {
+        val store = FakeLocal(emptyList())
+        val first = FakeRemote("first", emptyList())
+        var hanging: Throwable? = null
+        val stuck = remote(push = {
+            try { awaitCancellation() } catch (error: Throwable) { hanging = error; throw error }
+        })
+        val last = FakeRemote("last", emptyList())
+        val repository = Repository(store, listOf(first, stuck, last))
+
+        var thrown: Throwable? = null
+        val saving = launch {
+            try { repository.save(listOf(TestObject(9, "Moss"))) } catch (error: Throwable) { thrown = error; throw error }
+        }
+        advanceUntilIdle()
+        saving.cancelAndJoin()
+
+        assertEquals(listOf(TestObject(9, "Moss")), store.stored)
+        assertEquals(listOf(TestObject(9, "Moss")), first.pushed)
+        assertIs<CancellationException>(hanging)
+        assertEquals(emptyList(), last.pushed)
+        assertIs<CancellationException>(thrown)
+        assertTrue(saving.isCancelled)
     }
 
     @Test

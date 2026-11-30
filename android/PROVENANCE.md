@@ -151,7 +151,11 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   and TypeScript's are synchronous: it exists to open databases and files, which a
   coroutine caller should be able to move off its thread without blocking it.
 - **`RepoSyncError`** is a sealed `Exception` (`FailedStoring`, `FailedPushing`,
-  `FailedRetrieving`, `FailedPulling`) carrying `originalError` as its `cause`.
+  `FailedRetrieving`, `FailedPulling`) carrying `originalError` as its `cause`. `save`
+  throws it, as Swift and TypeScript do, and the caller wraps the call where it wants a
+  value. A cancelled `save` rolls nothing back: the local store and the remotes already
+  pushed stay committed, the remotes after the one being pushed are skipped, and the
+  caller gets the cancellation.
 - **Not ported:** `Codable` conformances (no serialization library here); `subscript(safe:)`
   (`getOrNull` is in the standard library); `removingTimeInterval` (`instant - duration`);
   `dateComponents`/`DateComponents.asDate`; `Optional: Comparable`; `String.randomUUID`;
