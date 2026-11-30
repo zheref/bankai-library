@@ -39,4 +39,4 @@ public fun Instant.endOfDay(
     toLocalDateTime(timeZone)
         .date
         .atTime(23, 59, 59)
-        .toInstant(TimeZone.currentSystemDefault())
+        .toInstant(timeZone)
