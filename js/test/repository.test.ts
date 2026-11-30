@@ -289,4 +289,27 @@ describe("RepositoryFlow — ported from RepositoryFlowTests.swift", () => {
     const events = await collect(flow);
     expect(events[0]?.[0]).toBe("failure");
   });
+
+  it("turns a synchronous throw from a non-async body into a failure", async () => {
+    const flow = new RepositoryFlow<number>(() => {
+      throw new Error("sync boom");
+    });
+    const events = await collect(flow);
+    expect(events.map(([kind]) => kind)).toEqual(["failure"]);
+    const error = events[0]?.[1] as RepoSyncError;
+    expect(error).toBeInstanceOf(RepoSyncError);
+    expect(error.kind).toBe("failedRetrieving");
+    expect((error.originalError as Error).message).toBe("sync boom");
+    expect(flow.hasCompleted).toBe(true);
+  });
+
+  it("passes a RepoSyncError thrown synchronously through unchanged", async () => {
+    const thrown = new RepoSyncError("failedPulling", new Error("x"));
+    const events = await collect(
+      new RepositoryFlow<number>(() => {
+        throw thrown;
+      }),
+    );
+    expect(events).toEqual([["failure", thrown]]);
+  });
 });

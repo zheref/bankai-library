@@ -223,7 +223,9 @@ export class RepositoryFlow<T> implements SnapshotReceiver<T> {
     // Deliver asynchronously so handlers registered right after run() still see
     // every event, as the Combine original does.
     queueMicrotask(() => {
-      this.body(this).then(
+      // Wrapping the call in a promise executor routes a body that throws synchronously
+      // (a non-async function) through the same failure path as a rejected promise.
+      new Promise<void>((resolve) => resolve(this.body(this))).then(
         // A body that returns without completing the flow completes it here, so a
         // consumer is never left waiting.
         () => this.giveUp(),
