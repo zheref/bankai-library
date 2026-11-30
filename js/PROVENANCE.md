@@ -5,7 +5,7 @@ Seeded on 2026-11-22 for [zheref/hatsu#618](https://github.com/zheref/hatsu/issu
 ## Why this is a port, not a copy
 
 The epic's plan notes named the archived `zheref/bankai-core` as this package's seed.
-Sergio ruled otherwise on 2026-11-22: `bankai-core` is the **legacy version of
+The maintainer ruled otherwise on 2026-11-22: `bankai-core` is the **legacy version of
 Hatsu/Nen** (process machinery and handbooks), not a component library, and must not be
 touched. It holds no reusable TypeScript library to copy anyway. Nothing in this package
 comes from it.
@@ -62,6 +62,12 @@ had a defect, the port fixes it rather than copy it:
   re-thrown as uncaught, never reported as a repository failure.
 - **`readable()` bucket edges** use a 30-day month and a 365-day year, so it never
   reads "0 months" (28–29 days) or "0 years" (360–364 days). The Swift seed did.
+- **Negative durations** put one `-` before the reading of the absolute value:
+  `digitalDuration(-65)` → `"-01:05"`, `readable(-65)` → `"-1 minute"`, counts rounded
+  toward zero, and no sign when the count is 0. The Swift seed signs each field
+  (`digitalDuration` gives `"-1:-5"`), reads every negative `readable` in seconds with
+  a singular label (`self < 60` is always true), and traps on `readable(preferring:)`
+  when converting a negative count to `UInt64`.
 - **`OpStack`** no longer prints to the console.
 - **UDF store:** unsubscribing twice is a no-op (the Kotlin version fell through to
   `removeAt(-1)`). A reducer that dispatches now throws `Reducers may not dispatch
@@ -75,7 +81,8 @@ had a defect, the port fixes it rather than copy it:
 - **Timed data** (`timedData.ts`): Combine publishers become lazy async generators,
   like `snapshots()`; the Swift `RunLoop` parameter becomes an injectable
   `TimerScheduler` (`now` + `schedule`) plus an `AbortSignal`, which ends the stream
-  quietly. Timing follows Swift, not Kotlin: the first value arrives one second in and the
+  quietly. The signal is typed structurally (`AbortSignalLike`), and the timers go
+  through `runtime.ts`, so the build still needs neither the DOM lib nor `@types/node`. Timing follows Swift, not Kotlin: the first value arrives one second in and the
   stream ends on the last value (Kotlin's `secondsCounter` emits `1` at once and waits a
   further second before completing). Ticks keep Foundation `Timer`'s fixed grid and skip
   the grid points a slow consumer missed, so nothing is buffered. Swift's `Int` and
@@ -96,4 +103,4 @@ had a defect, the port fixes it rather than copy it:
   a cancelled subscription. A collector that throws fails the flow. The collector is
   synchronous (Kotlin's is `suspend`); an async producer starts its work inside it.
 
-No Insulet or GlobalLogic code or data is in this package.
+No employer or client code or data is in this package.

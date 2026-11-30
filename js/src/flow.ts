@@ -5,6 +5,8 @@
  * producer a function taking a `ZEvent` and expect a way to cancel it back.
  */
 
+import type { AbortSignalLike } from "./timedData.js";
+
 /** What a producer sends: a value, completion, or failure. Swift/Kotlin `ZEvent`. */
 export type FlowEvent<T> =
   | { readonly type: "value"; readonly value: T }
@@ -33,7 +35,7 @@ export interface CreateFlowOptions {
    */
   bufferSize?: number;
   /** Cancels the flow when aborted: buffered values are discarded and iteration ends quietly. */
-  signal?: AbortSignal;
+  signal?: AbortSignalLike;
 }
 
 /**
@@ -74,7 +76,7 @@ export function createFlow<T>(
 async function* run<T>(
   collector: FlowCollector<T>,
   bufferSize: number,
-  signal: AbortSignal | undefined,
+  signal: AbortSignalLike | undefined,
 ): AsyncGenerator<T, void, undefined> {
   if (signal?.aborted) return;
 

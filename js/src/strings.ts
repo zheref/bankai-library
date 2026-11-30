@@ -3,6 +3,8 @@
  * (`String.randomUUID`).
  */
 
+import { host } from "./runtime.js";
+
 /** Lower-cases the first character only: `"ToDo"` → `"toDo"`, `"QA"` → `"qA"`. */
 export function camelCase(value: string): string {
   return value.length === 0 ? value : value.charAt(0).toLowerCase() + value.slice(1);
@@ -26,5 +28,5 @@ export function randomString(length = 11): string {
  * (HTTPS or localhost).
  */
 export function randomUUID(): string {
-  return globalThis.crypto.randomUUID().toUpperCase();
+  return host.crypto.randomUUID().toUpperCase();
 }

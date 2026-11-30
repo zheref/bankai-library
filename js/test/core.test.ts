@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   Binding,
   Duration,
@@ -17,6 +17,7 @@ import {
   fromDateComponents,
   hoursUponDay,
   isWithinLast,
+  isWithinNext,
   listMixing,
   minutesUponDay,
   oneDayOut,
@@ -24,6 +25,7 @@ import {
   randomString,
   randomUUID,
   readable,
+  removingTimeInterval,
   safeAt,
   startOfDay,
   startingOp,
@@ -62,6 +64,25 @@ describe("time — ported from StandardExtensionsTests.swift", () => {
     expect(digitalDuration(Duration.hours(2) + 125)).toBe("02:02");
     expect(digitalDuration(Duration.hours(2) + 125, true)).toBe("02:02:05");
   });
+
+  it("formats a negative clock-style duration as a sign before the absolute value", () => {
+    expect(digitalDuration(-65)).toBe("-01:05");
+    expect(digitalDuration(-59.9)).toBe("-00:59");
+    expect(digitalDuration(-(Duration.hours(2) + 125))).toBe("-02:02");
+    expect(digitalDuration(-(Duration.hours(2) + 125), true)).toBe("-02:02:05");
+    expect(digitalDuration(-0.4)).toBe("00:00"); // nothing left to sign
+  });
+
+  it("reads a negative duration as a sign before the reading of its absolute value", () => {
+    expect(readable(-1)).toBe("-1 second");
+    expect(readable(-42)).toBe("-42 seconds");
+    expect(readable(-65)).toBe("-1 minute");
+    expect(readable(Duration.weeks(-20))).toBe("-4 months");
+    expect(readable(Duration.hours(-3), { unit: "minute" })).toBe("-180 minutes");
+    expect(readable(-90, { unit: "minute" })).toBe("-1 minute"); // rounded toward zero
+    expect(readable(Duration.minutes(-5), { abbreviated: true })).toBe("-5min");
+    expect(readable(-0.5)).toBe("0 seconds"); // nothing left to sign
+  });
 });
 
 describe("dates — ported from DateExtensionsTests.swift", () => {
@@ -83,6 +104,43 @@ describe("dates — ported from DateExtensionsTests.swift", () => {
     const now = new Date(2024, 8, 1, 12, 0, 0);
     expect(isWithinLast(new Date(2024, 8, 1, 11, 59, 30), 60, now)).toBe(true);
     expect(isWithinLast(new Date(2024, 8, 1, 11, 58, 0), 60, now)).toBe(false);
+  });
+
+  // Epoch-based instants: the arithmetic below never depends on the runtime's time zone.
+  const noon = new Date(Date.UTC(2024, 8, 1, 12, 0, 0));
+  const offset = (seconds: number): Date => new Date(noon.getTime() + seconds * 1000);
+
+  it("tells whether a date falls within the next interval", () => {
+    expect(isWithinNext(offset(30), 60, noon)).toBe(true);
+    expect(isWithinNext(offset(59.999), 60, noon)).toBe(true);
+    expect(isWithinNext(offset(60), 60, noon)).toBe(false); // the bound is exclusive
+    expect(isWithinNext(offset(120), 60, noon)).toBe(false);
+    expect(isWithinNext(offset(-3600), 60, noon)).toBe(true); // any past date counts
+  });
+
+  describe("with the clock frozen", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(noon);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("measures isWithinNext and isWithinLast from the current time by default", () => {
+      expect(isWithinNext(offset(30), 60)).toBe(true);
+      expect(isWithinNext(offset(90), 60)).toBe(false);
+      expect(isWithinLast(offset(-30), 60)).toBe(true);
+      expect(isWithinLast(offset(-90), 60)).toBe(false);
+    });
+  });
+
+  it("subtracts an interval with removingTimeInterval", () => {
+    expect(removingTimeInterval(noon, 90)).toEqual(offset(-90));
+    expect(removingTimeInterval(noon, Duration.days(1)).getTime()).toBe(noon.getTime() - 86_400_000);
+    expect(removingTimeInterval(noon, -30)).toEqual(offset(30)); // a negative interval adds
+    expect(removingTimeInterval(noon, 0.5).getTime()).toBe(noon.getTime() - 500);
+    expect(removingTimeInterval(noon, 0)).not.toBe(noon); // a new Date, never the input
   });
 });
 

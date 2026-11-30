@@ -15,7 +15,18 @@
  * wall-clock time matters.
  */
 
+import { host } from "./runtime.js";
 import type { Seconds } from "./time.js";
+
+/**
+ * The part of an `AbortSignal` the streams use. Typed structurally so the package's
+ * typings need neither the DOM lib nor `@types/node`; any real `AbortSignal` fits.
+ */
+export interface AbortSignalLike {
+  readonly aborted: boolean;
+  addEventListener(type: "abort", listener: () => void, options?: { once?: boolean }): void;
+  removeEventListener(type: "abort", listener: () => void): void;
+}
 
 /**
  * Where the timed streams read the time and arm their timers. Inject one to make them
@@ -35,8 +46,8 @@ export interface TimerScheduler {
 export const systemScheduler: TimerScheduler = {
   now: () => Date.now(),
   schedule: (callback, delayMs) => {
-    const handle = setTimeout(callback, delayMs);
-    return () => clearTimeout(handle);
+    const handle = host.setTimeout(callback, delayMs);
+    return () => host.clearTimeout(handle);
   },
 };
 
@@ -44,7 +55,7 @@ export interface TimedDataOptions {
   /** Defaults to `systemScheduler`. */
   scheduler?: TimerScheduler;
   /** Ends the stream, quietly, when aborted — including while a `next()` is pending. */
-  signal?: AbortSignal;
+  signal?: AbortSignalLike;
 }
 
 export interface SecondsCounterOptions extends TimedDataOptions {
@@ -55,7 +66,7 @@ export interface SecondsCounterOptions extends TimedDataOptions {
 const TICK_MS = 1000;
 
 /** Resolves `true` after `delayMs`, or `false` as soon as `signal` aborts. */
-function sleep(delayMs: number, scheduler: TimerScheduler, signal?: AbortSignal): Promise<boolean> {
+function sleep(delayMs: number, scheduler: TimerScheduler, signal?: AbortSignalLike): Promise<boolean> {
   if (signal?.aborted) return Promise.resolve(false);
   if (delayMs <= 0) return Promise.resolve(true);
   return new Promise<boolean>((resolve) => {

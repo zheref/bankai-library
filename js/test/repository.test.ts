@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type Filter,
   type LocalDataSource,
@@ -9,6 +9,7 @@ import {
   type Traceable,
   fromDateComponents,
   oneDayOut,
+  resolveMostRecentData,
 } from "../src/index.js";
 
 // Fixtures and scenarios ported from RepositoryFixtures.swift / RepositoryTests.swift.
@@ -117,6 +118,36 @@ describe("Repository.fetch", () => {
     );
     const events = await collect(repository.fetch());
     expect((events[1]?.[1] as { data: TestObject[] }).data[0]?.name).toBe("local");
+  });
+
+  // The documented rule: a remote item replaces the local one unless BOTH carry
+  // updatedAt and the local one is at least as recent. One missing date means remote wins.
+  it("lets the remote item win when only the local item has updatedAt", async () => {
+    const repository = new Repository(local([{ id: 1, name: "local", updatedAt: baseDate }])).addRemote(
+      remote("api", [{ id: 1, name: "remote", updatedAt: null }]),
+    );
+    const events = await collect(repository.fetch());
+    expect((events[1]?.[1] as { data: TestObject[] }).data).toEqual([{ id: 1, name: "remote", updatedAt: null }]);
+  });
+
+  it("lets the remote item win when only the remote item has updatedAt", async () => {
+    const repository = new Repository(local([{ id: 1, name: "local" }])).addRemote(
+      remote("api", [{ id: 1, name: "remote", updatedAt: baseDate }]),
+    );
+    const events = await collect(repository.fetch());
+    expect((events[1]?.[1] as { data: TestObject[] }).data).toEqual([{ id: 1, name: "remote", updatedAt: baseDate }]);
+  });
+
+  it("applies the one-sided updatedAt rule in resolveMostRecentData directly", () => {
+    const snapshot: TestObject[] = [
+      { id: 1, name: "local dated", updatedAt: baseDate },
+      { id: 2, name: "local undated" },
+    ];
+    resolveMostRecentData(snapshot, [
+      { id: 1, name: "remote undated" },
+      { id: 2, name: "remote dated", updatedAt: baseDate },
+    ]);
+    expect(snapshot.map((item) => item.name)).toEqual(["remote undated", "remote dated"]);
   });
 
   it("holds completion until the last of several remotes (testMultipleRemotesFetch)", async () => {
@@ -288,5 +319,79 @@ describe("RepositoryFlow — ported from RepositoryFlowTests.swift", () => {
     });
     const events = await collect(flow);
     expect(events[0]?.[0]).toBe("failure");
+  });
+
+  it("turns a synchronous throw from a non-async body into a failure", async () => {
+    const flow = new RepositoryFlow<number>(() => {
+      throw new Error("sync boom");
+    });
+    const events = await collect(flow);
+    expect(events.map(([kind]) => kind)).toEqual(["failure"]);
+    const error = events[0]?.[1] as RepoSyncError;
+    expect(error).toBeInstanceOf(RepoSyncError);
+    expect(error.kind).toBe("failedRetrieving");
+    expect((error.originalError as Error).message).toBe("sync boom");
+    expect(flow.hasCompleted).toBe(true);
+  });
+
+  it("passes a RepoSyncError thrown synchronously through unchanged", async () => {
+    const thrown = new RepoSyncError("failedPulling", new Error("x"));
+    const events = await collect(
+      new RepositoryFlow<number>(() => {
+        throw thrown;
+      }),
+    );
+    expect(events).toEqual([["failure", thrown]]);
+  });
+
+  describe("when a consumer's handler throws", () => {
+    const realQueueMicrotask = globalThis.queueMicrotask;
+    let rethrown: unknown[] = [];
+
+    beforeEach(() => {
+      rethrown = [];
+      // Capture what the flow re-throws asynchronously instead of letting it reach the
+      // runner as an uncaught exception.
+      vi.spyOn(globalThis, "queueMicrotask").mockImplementation((callback) =>
+        realQueueMicrotask(() => {
+          try {
+            callback();
+          } catch (error) {
+            rethrown.push(error);
+          }
+        }),
+      );
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("re-throws it asynchronously and does not report a repository failure", async () => {
+      const handlerError = new Error("handler bug");
+      const events: Event[] = [];
+      await new Promise<void>((resolve) => {
+        new RepositoryFlow<number>(async (receiver) => {
+          receiver.sendLocal(1);
+          receiver.sendRemote(2, "api");
+        })
+          .onLocal(() => {
+            throw handlerError;
+          })
+          .onRemote((data) => events.push(["remote", data]))
+          .onFailure((error) => {
+            events.push(["failure", error]);
+            resolve();
+          })
+          .onCompletion(() => {
+            events.push(["complete"]);
+            resolve();
+          })
+          .run();
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(events).toEqual([["remote", 2], ["complete"]]);
+      expect(rethrown).toEqual([handlerError]);
+    });
   });
 });

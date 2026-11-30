@@ -66,49 +66,61 @@ function label(count: number, unit: DurationUnit, abbreviated: boolean): string 
  * fits is chosen: seconds under a minute, minutes under an hour, hours under a day, days
  * under a week, weeks under a month (30 days), months under a year (365 days), then
  * years — so the count is never 0 months or 0 years.
+ *
+ * A negative duration reads as `"-"` before the reading of its absolute value, so the
+ * unit and count are chosen exactly as for the positive duration and the count is
+ * rounded toward zero: `readable(-65)` → `"-1 minute"`,
+ * `readable(-90, { unit: "minute" })` → `"-1 minute"`. A duration whose count rounds to
+ * 0 carries no sign: `readable(-0.5)` → `"0 seconds"`.
  */
 export function readable(
   interval: Seconds,
   options: { unit?: DurationUnit; abbreviated?: boolean } = {},
 ): string {
   const abbreviated = options.abbreviated ?? false;
-  if (options.unit) {
-    return label(convert(interval, options.unit), options.unit, abbreviated);
-  }
+  const magnitude = Math.abs(interval);
   const unit: DurationUnit =
-    interval < MINUTE
+    options.unit ??
+    (magnitude < MINUTE
       ? "second"
-      : interval < HOUR
+      : magnitude < HOUR
         ? "minute"
-        : interval < DAY
+        : magnitude < DAY
           ? "hour"
-          : interval < WEEK
+          : magnitude < WEEK
             ? "day"
-            : interval < MONTH
+            : magnitude < MONTH
               ? "week"
-              : interval < YEAR
+              : magnitude < YEAR
                 ? "month"
-                : "year";
-  return label(convert(interval, unit), unit, abbreviated);
+                : "year");
+  const count = convert(magnitude, unit);
+  const sign = interval < 0 && count > 0 ? "-" : "";
+  return `${sign}${label(count, unit, abbreviated)}`;
 }
 
 const pad2 = (n: number): string => String(n).padStart(2, "0");
 
 /**
  * A clock-style duration: `"HH:MM"` (or `"HH:MM:SS"` with `includingSeconds`) when the
- * duration has hours, otherwise `"MM:SS"`.
+ * duration has hours, otherwise `"MM:SS"`. Fractions of a second are dropped.
+ *
+ * A negative duration is `"-"` before the clock of its absolute value:
+ * `digitalDuration(-65)` → `"-01:05"`. A duration under one second in magnitude carries no
+ * sign: `digitalDuration(-0.4)` → `"00:00"`.
  */
 export function digitalDuration(interval: Seconds, includingSeconds = false): string {
-  const total = Math.trunc(interval);
+  const total = Math.trunc(Math.abs(interval));
+  const sign = interval < 0 && total > 0 ? "-" : "";
   const hours = Math.trunc(total / HOUR);
   const minutes = Math.trunc((total % HOUR) / MINUTE);
   const seconds = total % MINUTE;
   if (hours > 0) {
     return includingSeconds
-      ? `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`
-      : `${pad2(hours)}:${pad2(minutes)}`;
+      ? `${sign}${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`
+      : `${sign}${pad2(hours)}:${pad2(minutes)}`;
   }
-  return `${pad2(minutes)}:${pad2(seconds)}`;
+  return `${sign}${pad2(minutes)}:${pad2(seconds)}`;
 }
 
 /** A date's local wall-clock time as `"HH:mm"` (or `"HH:mm:ss"`). */
