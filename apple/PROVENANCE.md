@@ -7,6 +7,14 @@ Seeded on 2026-11-22 for [zheref/hatsu#618](https://github.com/zheref/hatsu/issu
 | `BankaiCore` | [zheref/BankaiCore](https://github.com/zheref/BankaiCore) `Sources/BankaiCore`, `Tests/BankaiCoreTests` | `b056f5c` (2025-05-25) | Copied as-is. `BankaiCore.swift` (an empty `import Combine` stub) was dropped. `AnyScheduler.swift` is vendored third-party code, now marked with a two-line attribution header; see [NOTICE.md](NOTICE.md). |
 | `BankaiApple` | [zheref/BankaiApple](https://github.com/zheref/BankaiApple) `Sources/BankaiApple`, `Tests/BankaiAppleTests` | `a69891e` (2025-05-25) | Copied as-is. Three empty placeholder files were dropped: `BankaiApple.swift`, `Components/TextInput.swift` and `Modifiers/OnReturnPressModifier.swift` (both "moved to Kro"). |
 
+## Ported within this monorepo
+
+Modules added after the seed, each ported from a sibling package in this repository.
+
+| Module | Ported from | Notes |
+| --- | --- | --- |
+| `BankaiUDF` (`apple/Sources/BankaiUDF/*.swift`) | `android/BankaiUDF/src/main/kotlin/redux/*.kt`, with the semantics and tests of `js/src/udf/index.ts` and `js/test/udf.test.ts` | Adapted MIT code (ReduxKotlin, redux.js); see [NOTICE.md](NOTICE.md). |
+
 Both standalone repositories were extracted from the polyglot
 [zheref/Bankai](https://github.com/zheref/Bankai) monorepo (`Swift/BankaiCore`,
 `Swift/BankaiApple`, last touched `46c94d7`). The standalone copies are the newer of the

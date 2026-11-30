@@ -20,6 +20,7 @@ let package = Package(
     products: [
         .library(name: "BankaiCore", targets: ["BankaiCore"]),
         .library(name: "BankaiApple", targets: ["BankaiApple"]),
+        .library(name: "BankaiUDF", targets: ["BankaiUDF"]),
     ],
     targets: [
         .target(
@@ -33,6 +34,11 @@ let package = Package(
             path: "apple/Sources/BankaiApple",
             swiftSettings: strictConcurrencySettings
         ),
+        .target(
+            name: "BankaiUDF",
+            path: "apple/Sources/BankaiUDF",
+            swiftSettings: strictConcurrencySettings
+        ),
         .testTarget(
             name: "BankaiCoreTests",
             dependencies: ["BankaiCore"],
@@ -43,6 +49,12 @@ let package = Package(
             name: "BankaiAppleTests",
             dependencies: ["BankaiApple"],
             path: "apple/Tests/BankaiAppleTests",
+            swiftSettings: strictConcurrencySettings
+        ),
+        .testTarget(
+            name: "BankaiUDFTests",
+            dependencies: ["BankaiUDF"],
+            path: "apple/Tests/BankaiUDFTests",
             swiftSettings: strictConcurrencySettings
         ),
     ]
