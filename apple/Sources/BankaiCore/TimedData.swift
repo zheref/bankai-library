@@ -52,7 +52,10 @@ extension AnyPublisher {
     /// requests more or cancels. The
     /// `AnyCancellable` the collector returns is cancelled exactly once: when the
     /// subscription is cancelled or once the completion has been delivered. After a
-    /// cancel, nothing more reaches the subscriber.
+    /// cancel made on the thread that is delivering, or from inside the subscriber's
+    /// `receive`, nothing more reaches the subscriber. A cancel from another thread
+    /// cannot stop a delivery already under way, so that one value or completion may
+    /// still arrive, as with Combine's own publishers; nothing follows it.
     public static func create<T, E: Error>(_ collector: @escaping (_ send: @escaping (ZEvent<T, E>) -> Void) -> AnyCancellable) -> AnyPublisher<T, E> {
         CollectorPublisher(collector: collector).eraseToAnyPublisher()
     }

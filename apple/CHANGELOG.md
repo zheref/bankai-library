@@ -37,7 +37,7 @@ semantic versions.
   used to be dropped; they are now buffered and released in order as demand arrives
   (the buffer is unbounded: a collector that outpaces demand grows memory), a
   completion or failure follows the values sent before it, nothing is delivered after a
-  cancel, and the collector's `AnyCancellable` is cancelled exactly once, on cancel or
-  after the completion. The collector's `send` parameter is now `@escaping`, so a
-  collector can send later or from another thread; before, only synchronous sends
-  compiled.
+  cancel (except, for a cancel from another thread, a delivery already under way), and
+  the collector's `AnyCancellable` is cancelled exactly once, on cancel or after the
+  completion. The collector's `send` parameter is now `@escaping`, so a collector can
+  send later or from another thread; before, only synchronous sends compiled.

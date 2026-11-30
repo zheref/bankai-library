@@ -63,10 +63,13 @@ later. Now:
 - `send` is `@escaping`, so a collector can send later and from any thread (closure
   collectors compile unchanged; a collector passed as a function reference needs its
   parameter marked `@escaping`);
-- nothing reaches the subscriber after a cancel or after the completion, and the
-  collector's `AnyCancellable` is cancelled exactly once: on cancel, or right after the
-  completion is delivered. The seed cancelled it only on cancel, so a cancellation
-  handler with side effects now also runs when the stream completes.
+- nothing reaches the subscriber after the completion, or after a cancel made on the
+  delivering thread or from inside `receive`; a cancel from another thread can't stop a
+  delivery already under way, so that one value or completion may still arrive, as with
+  Combine's own publishers. The collector's `AnyCancellable` is cancelled exactly once:
+  on cancel, or right after the completion is delivered. The seed cancelled it only on
+  cancel, so a cancellation handler with side effects now also runs when the stream
+  completes.
 
 ## BankaiUDF: deliberate differences from Kotlin and TypeScript
 
