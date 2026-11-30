@@ -210,6 +210,44 @@ class RepositoryFlowTests {
         assertTrue(flow.hasCompleted)
     }
 
+    // The terminal handlers already see the run as completed.
+    @Test
+    fun testHasCompletedReadsTrueInsideTheTerminalHandlers() = runTest {
+        val completing = RepositoryFlow<Int>(onlyLocalExpected = true) { it.sendLocal(1) }
+        var duringCompletion: Boolean? = null
+        completing.onCompletion { duringCompletion = completing.hasCompleted }.run(this).join()
+
+        val failing = RepositoryFlow<Int> { it.fail(RepoSyncError.FailedPulling(IllegalStateException("x"))) }
+        var duringFailure: Boolean? = null
+        failing.onFailure { duringFailure = failing.hasCompleted }.run(this).join()
+
+        assertEquals(true, duringCompletion)
+        assertEquals(true, duringFailure)
+    }
+
+    // The run's Job is cancelled while the body is running: no terminal handler is called,
+    // and the run reads as completed once the job has finished.
+    @Test
+    fun testHasCompletedWhenTheRunIsCancelledWhileItRuns() = runTest {
+        var terminal = false
+        val flow = RepositoryFlow<Int> { receiver ->
+            receiver.sendLocal(1)
+            delay(1_000)
+            receiver.sendRemote(2, "api")
+        }
+            .onCompletion { terminal = true }
+            .onFailure { terminal = true }
+
+        val job = flow.run(this)
+        advanceTimeBy(5)
+        assertFalse(flow.hasCompleted)
+        job.cancel()
+        job.join()
+
+        assertFalse(terminal)
+        assertTrue(flow.hasCompleted)
+    }
+
     @Test
     fun testGivingUpAfterTheLocalSnapshotCompletesWithRemotesPending() = runTest {
         var reachedTheEnd = false

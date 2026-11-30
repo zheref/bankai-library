@@ -115,9 +115,11 @@ public class RepositoryFlow<T>(
     private var yieldCompletion: () -> Unit = {}
 
     /**
-     * Whether the [Job] that [run] returned has completed: after the run completed or
-     * failed, or once the job was cancelled, even before it started collecting. `false`
-     * before [run] is called. Collections of [snapshots] do not change it.
+     * Whether the run that [run] started has ended. It turns `true` when the run completes
+     * or fails, before the [onCompletion] or [onFailure] handler is called (so it reads
+     * `true` inside them), and, when the returned [Job] is cancelled before or during the
+     * run, once that job has finished. `false` before [run] is called. Collections of
+     * [snapshots] do not change it. Safe to read from any thread.
      */
     public val hasCompleted: Boolean get() = runCompleted
 
@@ -150,6 +152,7 @@ public class RepositoryFlow<T>(
                 .catch { error ->
                     if (error !is RepoSyncError) throw error
                     failed = true
+                    runCompleted = true // before the handler, which may read it
                     yieldFailure(error)
                 }
                 .collect { snapshot ->
@@ -158,8 +161,12 @@ public class RepositoryFlow<T>(
                         is RepoSnapshot.Remote -> yieldRemote(snapshot.data, snapshot.remote)
                     }
                 }
-            if (!failed) yieldCompletion()
+            if (!failed) {
+                runCompleted = true // before the handler, which may read it
+                yieldCompletion()
+            }
         }
+        // A job cancelled before or during the run calls no terminal handler.
         job.invokeOnCompletion { runCompleted = true }
         return job
     }
