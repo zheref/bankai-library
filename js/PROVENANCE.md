@@ -5,7 +5,7 @@ Seeded on 2026-11-22 for [zheref/hatsu#618](https://github.com/zheref/hatsu/issu
 ## Why this is a port, not a copy
 
 The epic's plan notes named the archived `zheref/bankai-core` as this package's seed.
-Sergio ruled otherwise on 2026-11-22: `bankai-core` is the **legacy version of
+The maintainer ruled otherwise on 2026-11-22: `bankai-core` is the **legacy version of
 Hatsu/Nen** (process machinery and handbooks), not a component library, and must not be
 touched. It holds no reusable TypeScript library to copy anyway. Nothing in this package
 comes from it.
@@ -75,4 +75,4 @@ had a defect, the port fixes it rather than copy it:
   `createSameThreadEnforcedStore`, thread utilities, the coroutine `createFlow`, the
   Combine schedulers and the deprecated aliases.
 
-No Insulet or GlobalLogic code or data is in this package.
+No employer or client code or data is in this package.

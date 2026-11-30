@@ -4,14 +4,15 @@
 ES2022 runtime (Node 20+, modern browsers). It's ESM only, ships typings, and has no
 runtime dependencies.
 
+> **Provisional name, not yet published.** `@zheref/bankai-core` is a placeholder until
+> the maintainer picks the published name (the alternatives on the table are
+> `@zheref/bankai` and `@zheref/bankai-library`). Until then `package.json` carries
+> `"private": true`, so `npm publish` refuses; nothing is on the registry yet, and the
+> command below will not work until the first release.
+
 ```sh
 npm install @zheref/bankai-core
 ```
-
-> **The package name is provisional.** `@zheref/bankai-core` is a placeholder until the
-> maintainer picks the published name (the alternatives on the table are `@zheref/bankai`
-> and `@zheref/bankai-library`). Until then `package.json` carries `"private": true`, so
-> `npm publish` refuses; nothing is on the registry yet.
 
 ## What's in it
 
