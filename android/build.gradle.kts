@@ -4,6 +4,15 @@ plugins {
 
 val bankaiVersion = providers.gradleProperty("bankaiVersion").get()
 
+// Licence and notices shipped in META-INF of every published jar (binary, sources, javadoc):
+// the repository's MIT licence, and NOTICE.md for the adapted MIT code in BankaiUDF.
+val licenseFile = rootProject.file("../LICENSE")
+val noticeFile = rootProject.file("NOTICE.md")
+
+// Remote publishing is opt-in: credentials in the environment are not enough on their own,
+// so a shell with a token exported can't make `./gradlew publish` live by accident.
+val publishRemote = providers.gradleProperty("publishRemote").map { it.toBoolean() }.getOrElse(false)
+
 subprojects {
     version = bankaiVersion
 
@@ -27,6 +36,13 @@ subprojects {
 
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
+    }
+
+    tasks.withType<Jar>().configureEach {
+        metaInf {
+            from(licenseFile)
+            from(noticeFile)
+        }
     }
 
     extensions.configure<PublishingExtension> {
@@ -59,12 +75,18 @@ subprojects {
             }
         }
         repositories {
-            // GitHub Packages, used only when the release job supplies credentials.
-            // Choosing the public registry (GitHub Packages or Maven Central) is the
-            // maintainer's call at publish time; see android/README.md.
-            val ghUser = providers.environmentVariable("GITHUB_ACTOR")
-            val ghToken = providers.environmentVariable("GITHUB_TOKEN")
-            if (ghUser.isPresent && ghToken.isPresent) {
+            // GitHub Packages, registered only on an explicit opt-in (-PpublishRemote=true)
+            // with credentials supplied by the release job. Choosing the public registry
+            // (GitHub Packages or Maven Central) is the maintainer's call at publish time;
+            // see android/README.md. publishToMavenLocal needs neither.
+            if (publishRemote) {
+                val ghUser = providers.environmentVariable("GITHUB_ACTOR")
+                val ghToken = providers.environmentVariable("GITHUB_TOKEN")
+                if (!ghUser.isPresent || !ghToken.isPresent) {
+                    throw GradleException(
+                        "-PpublishRemote=true needs GITHUB_ACTOR and GITHUB_TOKEN in the environment."
+                    )
+                }
                 maven {
                     name = "GitHubPackages"
                     url = uri("https://maven.pkg.github.com/zheref/bankai-library")
