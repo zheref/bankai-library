@@ -173,6 +173,13 @@ public fun <State> createStore(
      *
      * Note that, if you use a custom middleware, it may wrap `dispatch()` to
      * return something else (for example, a Promise you can await).
+     *
+     * Unlike upstream redux-kotlin, this store does NOT reject a dispatch made
+     * while the state is being reduced: the "no dispatch while reducing" check
+     * below is commented out (inherited from the seed, kept as-is). Dispatching
+     * from inside a reducer, or from another thread mid-dispatch, is therefore
+     * not detected; the outer reduction can then overwrite the nested one's
+     * state. Callers must avoid it.
      */
     fun dispatch(action: Any): Any {
         require(isPlainObject(action)) {
@@ -181,6 +188,7 @@ public fun <State> createStore(
             """.trimMargin()
         }
 
+        // Disabled in the seed and left disabled; see the KDoc above and PROVENANCE.md.
         /*
         check(!isDispatching) {
             """You may not dispatch while state is being reduced.
