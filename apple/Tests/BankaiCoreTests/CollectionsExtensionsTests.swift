@@ -26,4 +26,30 @@ struct CollectionsExtensionsTests {
         #expect(more == [4, 5, 6])
         #expect([Int]().plusElements(of: []) == [])
     }
+
+    @Test("subscript(safe:) returns nil out of bounds")
+    func safeSubscript() {
+        #expect([1, 2][safe: 1] == 2)
+        #expect([1, 2][safe: 2] == nil)
+        #expect([1, 2][safe: -1] == nil)
+        #expect([Int]()[safe: 0] == nil)
+        #expect("ab"[safe: "ab".startIndex] == "a")
+    }
+
+    @Test("first(_:) takes up to n elements")
+    func firstN() {
+        #expect([1, 2, 3].first(2) == [1, 2])
+        #expect([1, 2, 3].first(5) == [1, 2, 3])
+        #expect([1, 2, 3].first(0) == [])
+        #expect([1, 2, 3].first(-1) == [])
+    }
+
+    @Test("bisect splits by the predicate, keeping order on each side")
+    func bisect() {
+        let split = [1, 2, 3, 4].bisect { $0 % 2 == 0 }
+        #expect(split.matching == [2, 4])
+        #expect(split.nonMatching == [1, 3])
+        let none = [Int]().bisect { _ in true }
+        #expect(none.matching.isEmpty && none.nonMatching.isEmpty)
+    }
 }
