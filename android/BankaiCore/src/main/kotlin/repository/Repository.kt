@@ -90,7 +90,9 @@ public class Repository<V : Traceable<*>, F : Filter>(
      * snapshot per remote. The flow completes after the last remote, or right after the
      * local snapshot when there are no remotes or [Filter.onlyLocally] is set. It fails
      * with [RepoSyncError.FailedRetrieving] or [RepoSyncError.FailedPulling] at the first
-     * failing source, and pulls no further remotes.
+     * failing source, and pulls no further remotes. A fatal JVM error from a source (a
+     * [VirtualMachineError], a [ThreadDeath] or a [LinkageError]) is not wrapped: it
+     * propagates out of the flow as it is.
      *
      * Snapshots are copies: the list the local source returned is never modified.
      *
@@ -104,6 +106,7 @@ public class Repository<V : Traceable<*>, F : Filter>(
             val snapshot = try {
                 local.retrieve(filter).toMutableList()
             } catch (error: Throwable) {
+                rethrowIfFatal(error)
                 rethrowIfCancelled(error)
                 receiver.fail(RepoSyncError.FailedRetrieving(error))
                 return@RepositoryFlow
@@ -114,6 +117,7 @@ public class Repository<V : Traceable<*>, F : Filter>(
                 val remoteSnapshot = try {
                     remote.pull(filter)
                 } catch (error: Throwable) {
+                    rethrowIfFatal(error)
                     rethrowIfCancelled(error)
                     receiver.fail(RepoSyncError.FailedPulling(error))
                     return@RepositoryFlow
@@ -130,8 +134,10 @@ public class Repository<V : Traceable<*>, F : Filter>(
      *
      * Failures are thrown, as the Swift and TypeScript `save` throw: the caller catches
      * [RepoSyncError] (or wraps the call, e.g. in `runCatching`) where it wants a value or
-     * a state. Anything a source throws while the save is active is wrapped, `Error`s and
-     * a source's own `withTimeout` included.
+     * a state. Anything a source throws while the save is active is wrapped, other
+     * `Error`s and a source's own `withTimeout` included, except a fatal JVM error (a
+     * [VirtualMachineError] such as [OutOfMemoryError] or [StackOverflowError], a
+     * [ThreadDeath] or a [LinkageError]), which propagates as it is.
      *
      * **Cancellation** rolls nothing back. Each step is committed once its source
      * returns, so when the calling coroutine is cancelled mid-save:
@@ -155,6 +161,7 @@ public class Repository<V : Traceable<*>, F : Filter>(
         try {
             local.store(items)
         } catch (error: Throwable) {
+            rethrowIfFatal(error)
             rethrowIfCancelled(error)
             throw RepoSyncError.FailedStoring(error)
         }
@@ -163,6 +170,7 @@ public class Repository<V : Traceable<*>, F : Filter>(
             try {
                 remote.push(items)
             } catch (error: Throwable) {
+                rethrowIfFatal(error)
                 rethrowIfCancelled(error)
                 throw RepoSyncError.FailedPushing(error)
             }
@@ -189,6 +197,17 @@ private suspend fun rethrowIfCancelled(error: Throwable) {
         throw cancellation
     }
     throw error // not reached: an inactive coroutine's ensureActive always throws
+}
+
+/**
+ * Lets [error] propagate unwrapped when it is a fatal JVM error: a [VirtualMachineError]
+ * ([OutOfMemoryError], [StackOverflowError], …), a [ThreadDeath] or a [LinkageError]
+ * ([NoClassDefFoundError], …). Those say the runtime itself is broken, not that a
+ * source failed, so they are never turned into a recoverable [RepoSyncError]. Otherwise
+ * returns.
+ */
+internal fun rethrowIfFatal(error: Throwable) {
+    if (error is VirtualMachineError || error is ThreadDeath || error is LinkageError) throw error
 }
 
 /**

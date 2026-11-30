@@ -87,7 +87,9 @@ public interface SnapshotReceiver<in T> {
  * loops and wrap blocking I/O in `runInterruptible`; a body that ignores cancellation
  * holds its collector until it returns. A body that returns without completing its run
  * completes it, and an exception escaping the body fails it with
- * [RepoSyncError.FailedRetrieving] (or with the [RepoSyncError] it threw).
+ * [RepoSyncError.FailedRetrieving] (or with the [RepoSyncError] it threw), except a
+ * fatal JVM error (a [VirtualMachineError], a [ThreadDeath] or a [LinkageError]), which
+ * is not wrapped and propagates out of the collection as it is.
  *
  * @property onlyLocalExpected Whether a run completes right after its local snapshot.
  */
@@ -175,6 +177,7 @@ public class RepositoryFlow<T>(
                     body(receiver)
                     receiver.giveUp()
                 } catch (error: Throwable) {
+                    rethrowIfFatal(error)
                     // Our own cancellation: the collector has gone, nothing to report.
                     if (error is CancellationException) ensureActive()
                     receiver.fail(error as? RepoSyncError ?: RepoSyncError.FailedRetrieving(error))

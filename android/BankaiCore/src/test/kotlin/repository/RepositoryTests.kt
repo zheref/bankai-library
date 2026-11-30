@@ -388,6 +388,31 @@ class RepositoryTests {
         }
     }
 
+    // A fatal JVM error is never wrapped as a RepoSyncError: it propagates as it is, from
+    // save and out of a fetch, at every source.
+    @Test
+    fun testFatalErrorsFromASourcePropagateUnwrapped() = runTest {
+        class BrokenLinkage : LinkageError("linkage")
+
+        val overflowingStore = object : LocalDataSource<TestObject, TestFilter> {
+            override suspend fun store(items: List<TestObject>) = throw StackOverflowError("store")
+            override suspend fun retrieve(filter: TestFilter?): List<TestObject> = throw BrokenLinkage()
+        }
+        assertFailsWith<StackOverflowError> { Repository(overflowingStore).save(emptyList()) }
+        assertFailsWith<BrokenLinkage> { Repository(overflowingStore).fetch().snapshots().toList() }
+
+        val unlinked = remote(pull = { throw StackOverflowError("pull") }, push = { throw BrokenLinkage() })
+        val repository = Repository(FakeLocal(emptyList())).addRemote(unlinked)
+        assertFailsWith<BrokenLinkage> { repository.save(emptyList()) }
+        assertFailsWith<StackOverflowError> { repository.fetch().snapshots().toList() }
+
+        val uncaught = mutableListOf<Throwable>()
+        val failures = mutableListOf<RepoSyncError>()
+        repository.fetch().onFailure { failures += it }.run(reportingScope(uncaught)).join()
+        assertEquals(emptyList(), failures)
+        assertIs<StackOverflowError>(uncaught.single())
+    }
+
     @Test
     fun testSaveStoresLocallyAndPushesUnlessToldNot() = runTest {
         val store = FakeLocal(emptyList())
