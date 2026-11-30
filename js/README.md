@@ -17,7 +17,7 @@ npm install @zheref/bankai-core
 
 | Import | Contents |
 | --- | --- |
-| `@zheref/bankai-core` | `Repository` / `RepositoryFlow` (local-first fetch, merging remote snapshots by `updatedAt`), `FeatureFlag` + `InMemoryFeatureFlagService`, `ListGroup`, `OpStack`, `Duration` / `readable` / date helpers, collection and string helpers, `Binding`, timed data (`secondsCounter`, `countdown`, `dateFlow` on an injectable `TimerScheduler`). |
+| `@zheref/bankai-core` | `Repository` / `RepositoryFlow` (local-first fetch, merging remote snapshots by `updatedAt`), `FeatureFlag` + `InMemoryFeatureFlagService`, `ListGroup`, `OpStack`, `Duration` / `readable` / date helpers, collection and string helpers, `Binding`, timed data (`secondsCounter`, `countdown`, `dateFlow` on an injectable `TimerScheduler`), `createFlow` (a callback producer as an async iterator). |
 | `@zheref/bankai-core/udf` | A Redux-style store: `createStore`, `applyMiddleware`, `combineReducers` (sequential), `compose`, `middleware`, `createThunkMiddleware`. |
 
 ```ts
@@ -50,6 +50,23 @@ for await (const now of dateFlow({ signal: controller.signal })) renderClock(now
 // elsewhere: controller.abort() ends the loop quietly
 
 secondsCounter(90, { continuingFrom: 30 }); // 31, 32, … 120
+```
+
+`createFlow` turns any callback producer into the same kind of stream. Values wait in a
+buffer (unbounded unless you pass `bufferSize`) until the loop asks for them, and the
+teardown you return runs once, whenever the flow ends:
+
+```ts
+import { createFlow } from "@zheref/bankai-core";
+
+const messages = createFlow<string>((send) => {
+  const socket = new WebSocket(url);
+  socket.onmessage = (event) => send({ type: "value", value: String(event.data) });
+  socket.onclose = () => send({ type: "complete" });
+  socket.onerror = () => send({ type: "failure", error: new Error("socket error") });
+  return () => socket.close();
+});
+for await (const message of messages) handle(message); // `break` closes the socket
 ```
 
 ```ts

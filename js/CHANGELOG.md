@@ -13,5 +13,8 @@ All notable changes to `@zheref/bankai-core`. Tags are `js/vX.Y.Z`.
 - Timed data, ported from `TimedData.swift`: `secondsCounter`, `countdown` and
   `dateFlow`, as cancellable async generators on an injectable `TimerScheduler`
   (`systemScheduler` by default), each ending quietly on an `AbortSignal`.
+- `createFlow`, ported from Kotlin's `createFlow` and Swift's `AnyPublisher.create`:
+  turns a callback producer into a lazy async generator, with a teardown that runs once
+  when the flow ends, an optional bounded buffer and an `AbortSignal`.
 - The package name is a placeholder until the maintainer rules on it; `"private": true`
   keeps `npm publish` from running under a provisional name.
