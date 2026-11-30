@@ -26,7 +26,12 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
   - `Repository`, `RepositoryFlow` (`snapshots()` is a cold `Flow` that fetches afresh on
     every collection; `run(scope)` is a one-run callback adapter), `RepoSnapshot`,
     `RepoSyncError`, `SnapshotReceiver` and the `Filter`, `Traceable`, `DataSource` (a
-    `suspend fun prepare()`), `LocalDataSource`, `RemoteDataSource` interfaces.
+    `suspend fun prepare()`), `LocalDataSource`, `RemoteDataSource` interfaces. A
+    cancelled `fetch` or `save` ends with the caller's own `CancellationException`, with
+    any other exception the source threw on cancellation attached as suppressed; a fatal
+    JVM error from a source (`VirtualMachineError`, `ThreadDeath`, `LinkageError`)
+    propagates unwrapped, never as a `RepoSyncError`; `RepositoryFlow.hasCompleted`
+    reads `true` inside `onCompletion` and `onFailure`.
 - Tests for BankaiUDF's Redux core (`createStore`, typed and same-thread-enforced stores,
   `applyMiddleware`, `combineReducers`, `compose`, thunks), which shipped untested.
 

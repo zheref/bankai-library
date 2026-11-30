@@ -144,19 +144,29 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   one-shot subject; a Kotlin `Flow` that threw on its second collection would break the
   operators that re-collect. The callback adapter (`onLocal`/`onRemote`/`onFailure`/
   `onCompletion` + `run(scope)`) stays single-use: `run` collects once, returns its `Job`
-  and throws when called again, and `hasCompleted` describes that run only, set when its
-  `Job` completes (a job cancelled before it collects counts as completed). The body runs
-  in the collector's scope and is cancelled when the collector stops or the run
-  completes, where Swift and TypeScript let it run on; the collector waits for it, so a
-  body must cooperate with cancellation. The `SnapshotReceiver` is handed to the body
-  only: `RepositoryFlow` doesn't implement it, as the Swift and TypeScript ones do.
+  and throws when called again, and `hasCompleted` describes that run only: it turns
+  `true` when the run completes or fails, before `onCompletion` or `onFailure` is called
+  (so it reads `true` inside them), or, for a job cancelled before or during the run,
+  once that job has finished. The body runs in the collector's scope and is cancelled
+  when the collector stops or the run completes, where Swift and TypeScript let it run
+  on; the collector waits for it, so a body must cooperate with cancellation. The
+  `SnapshotReceiver` is handed to the body only: `RepositoryFlow` doesn't implement it,
+  as the Swift and TypeScript ones do.
 - **Cancellation is never a `RepoSyncError`.** In `RepositoryFlow`, the collector's own
   cancellation is never wrapped; any other exception escaping the body (a timeout
   included) fails the run. `Repository` decides by the caller's state, not the
   throwable's type: anything a source throws while the fetch or save is still active (an
   `Error` such as `NotImplementedError`, or the source's own `withTimeout`) is wrapped as
-  that step's `RepoSyncError` (`FailedPulling` for a remote that times out), and only a
-  cancelled fetch or save lets it propagate.
+  that step's `RepoSyncError` (`FailedPulling` for a remote that times out). Once the
+  calling coroutine is cancelled, the fetch or save ends with that coroutine's own
+  `CancellationException`, whatever the source threw: a source that answers the
+  cancellation with another exception (an `IOException` from a closed socket, say) has
+  it attached to that cancellation as suppressed, so it never reaches the parent job as
+  an uncaught failure.
+- **Fatal JVM errors are never wrapped.** A `VirtualMachineError` (`OutOfMemoryError`,
+  `StackOverflowError`, …), a `ThreadDeath` or a `LinkageError` thrown by a source, or
+  escaping a `RepositoryFlow` body, propagates as it is, never as a `RepoSyncError`: it
+  says the runtime is broken, not that a source failed.
 - **`DataSource.prepare()` suspends** (and so does `Repository.prepare()`), where Swift's
   and TypeScript's are synchronous: it exists to open databases and files, which a
   coroutine caller should be able to move off its thread without blocking it.
@@ -165,7 +175,7 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   throws it, as Swift and TypeScript do, and the caller wraps the call where it wants a
   value. A cancelled `save` rolls nothing back: the local store and the remotes already
   pushed stay committed, the remotes after the one being pushed are skipped, and the
-  caller gets the cancellation.
+  caller gets its own cancellation (see above).
 - **Not ported:** `Codable` conformances (no serialization library here); `subscript(safe:)`
   (`getOrNull` is in the standard library); `removingTimeInterval` (`instant - duration`);
   `dateComponents`/`DateComponents.asDate`; `Optional: Comparable`; `String.randomUUID`;
