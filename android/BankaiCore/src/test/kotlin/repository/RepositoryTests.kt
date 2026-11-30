@@ -10,16 +10,22 @@ import io.zheref.bankai.core.repository.Repository
 import io.zheref.bankai.core.repository.RepositoryFlow
 import io.zheref.bankai.core.repository.Traceable
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import java.io.IOException
 import java.time.Month
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -318,6 +324,68 @@ class RepositoryTests {
         assertEquals(emptyList(), last.pushed)
         assertIs<CancellationException>(thrown)
         assertTrue(saving.isCancelled)
+    }
+
+    // A source that turns its cancellation into an I/O failure, as a socket closed under it
+    // would.
+    private suspend fun closeOnCancel(): Nothing =
+        try { awaitCancellation() } catch (cancelled: CancellationException) { throw IOException("socket closed") }
+
+    private fun TestScope.reportingScope(uncaught: MutableList<Throwable>) = CoroutineScope(
+        SupervisorJob() + StandardTestDispatcher(testScheduler) +
+            CoroutineExceptionHandler { _, error -> uncaught += error }
+    )
+
+    // The caller is cancelled while a source answers the cancellation with an IOException:
+    // save still ends with the caller's own cancellation, the source's exception rides along
+    // as suppressed, and nothing reaches the parent as an uncaught failure.
+    @Test
+    fun testCancellingSaveEndsWithTheCancellationWhenASourceThrowsSomethingElse() = runTest {
+        val closingStore = object : LocalDataSource<TestObject, TestFilter> {
+            override suspend fun store(items: List<TestObject>) = closeOnCancel()
+            override suspend fun retrieve(filter: TestFilter?): List<TestObject> = emptyList()
+        }
+        val storing = Repository(closingStore)
+        val pushing = Repository(FakeLocal(emptyList())).addRemote(remote(push = { closeOnCancel() }))
+
+        for (repository in listOf(storing, pushing)) {
+            val uncaught = mutableListOf<Throwable>()
+            var thrown: Throwable? = null
+            val saving = reportingScope(uncaught).launch {
+                try { repository.save(emptyList()) } catch (error: Throwable) { thrown = error; throw error }
+            }
+            advanceUntilIdle()
+            saving.cancelAndJoin()
+
+            assertEquals(emptyList(), uncaught)
+            assertTrue(saving.isCancelled)
+            val cancellation = assertIs<CancellationException>(thrown)
+            assertIs<IOException>(cancellation.suppressed.single())
+        }
+    }
+
+    // The same for a fetch, at the local source and at a remote: the run ends cancelled,
+    // with no failure delivered and nothing uncaught.
+    @Test
+    fun testCancellingAFetchStaysACancellationWhenASourceThrowsSomethingElse() = runTest {
+        val closingLocal = object : LocalDataSource<TestObject, TestFilter> {
+            override suspend fun store(items: List<TestObject>) = Unit
+            override suspend fun retrieve(filter: TestFilter?): List<TestObject> = closeOnCancel()
+        }
+        val retrieving = Repository(closingLocal)
+        val pulling = Repository(FakeLocal(localItems())).addRemote(remote(pull = { closeOnCancel() }))
+
+        for (repository in listOf(retrieving, pulling)) {
+            val uncaught = mutableListOf<Throwable>()
+            val failures = mutableListOf<RepoSyncError>()
+            val fetching = repository.fetch().onFailure { failures += it }.run(reportingScope(uncaught))
+            advanceUntilIdle()
+            fetching.cancelAndJoin()
+
+            assertEquals(emptyList(), uncaught)
+            assertEquals(emptyList(), failures)
+            assertTrue(fetching.isCancelled)
+        }
     }
 
     @Test

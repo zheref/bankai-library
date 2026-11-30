@@ -1,6 +1,8 @@
 package io.zheref.bankai.core.repository
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Instant
@@ -139,8 +141,11 @@ public class Repository<V : Traceable<*>, F : Filter>(
      *   before it are committed, that remote sees the cancellation and decides what it
      *   applied, and the remotes after it are never pushed.
      *
-     * Either way `save` ends with the cancellation, never a [RepoSyncError]. Save again
-     * to bring the remaining remotes up to date.
+     * Either way `save` ends with the calling coroutine's own [CancellationException],
+     * never a [RepoSyncError] and never what the source threw: a source that answers the
+     * cancellation with another exception (an `IOException` from a closed socket, say)
+     * has it attached to that cancellation as suppressed. Save again to bring the
+     * remaining remotes up to date.
      *
      * @throws RepoSyncError.FailedStoring when the local source fails; nothing is pushed.
      * @throws RepoSyncError.FailedPushing at the first remote that fails; the local store
@@ -166,13 +171,24 @@ public class Repository<V : Traceable<*>, F : Filter>(
 }
 
 /**
- * Lets [error] propagate when the calling coroutine has been cancelled, so cancellation
- * is never reported as a source failure. Otherwise returns, and the caller wraps [error]:
- * a [kotlinx.coroutines.TimeoutCancellationException] from a source's own `withTimeout`
+ * Ends with the calling coroutine's own [CancellationException] when that coroutine has
+ * been cancelled, so cancellation is never reported as a source failure, whatever the
+ * source threw on its way out: an [error] that is not itself a [CancellationException]
+ * (a socket closed under a remote, say) is attached to it as suppressed. Otherwise
+ * returns, and the caller wraps [error]: a
+ * [kotlinx.coroutines.TimeoutCancellationException] from a source's own `withTimeout`
  * arrives while the caller is still active, and is the source failing.
  */
 private suspend fun rethrowIfCancelled(error: Throwable) {
-    if (!currentCoroutineContext().isActive) throw error
+    val context = currentCoroutineContext()
+    if (context.isActive) return
+    try {
+        context.ensureActive()
+    } catch (cancellation: CancellationException) {
+        if (error !is CancellationException) cancellation.addSuppressed(error)
+        throw cancellation
+    }
+    throw error // not reached: an inactive coroutine's ensureActive always throws
 }
 
 /**
