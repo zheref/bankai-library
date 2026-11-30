@@ -45,7 +45,7 @@ private fun List<TestObject>.matching(filter: TestFilter?): List<TestObject> =
 internal class FakeLocal(private val items: List<TestObject>) : LocalDataSource<TestObject, TestFilter> {
     val stored = mutableListOf<TestObject>()
     var prepared = 0
-    override fun prepare() { prepared++ }
+    override suspend fun prepare() { delay(1); prepared++ } // e.g. opening a database
     override suspend fun store(items: List<TestObject>) { stored += items }
     override suspend fun retrieve(filter: TestFilter?): List<TestObject> = items.matching(filter)
 }
@@ -56,7 +56,7 @@ internal class FakeRemote(
 ) : RemoteDataSource<TestObject, TestFilter> {
     val pushed = mutableListOf<TestObject>()
     var prepared = 0
-    override fun prepare() { prepared++ }
+    override suspend fun prepare() { delay(1); prepared++ }
     override suspend fun pull(filter: TestFilter?): List<TestObject> {
         delay(5)
         return items.matching(filter)
@@ -320,7 +320,7 @@ class RepositoryTests {
     }
 
     @Test
-    fun testPrepareReachesEverySource() {
+    fun testPrepareSuspendsThroughEverySource() = runTest {
         val local = FakeLocal(emptyList())
         val remote = FakeRemote("api", emptyList())
         val repository = Repository(local, listOf(remote))

@@ -29,8 +29,12 @@ public interface Traceable<out Id> {
  * A source of data that may need preparing before use.
  */
 public interface DataSource {
-    /** Prepares the source. Does nothing unless overridden. */
-    public fun prepare() {}
+    /**
+     * Prepares the source: opens a database, a file, a connection. Does nothing unless
+     * overridden. It suspends, so the work can move off the caller's thread
+     * (`withContext(Dispatchers.IO)`) without blocking it.
+     */
+    public suspend fun prepare() {}
 }
 
 /**
@@ -73,10 +77,10 @@ public class Repository<V : Traceable<*>, F : Filter>(
     /** Adds [remote] after the existing remotes. */
     public fun addRemote(remote: RemoteDataSource<V, F>): Repository<V, F> = apply { remoteSources += remote }
 
-    /** Prepares the local source, then every remote. */
-    override fun prepare() {
+    /** Prepares the local source, then every remote in order, one after the other. */
+    override suspend fun prepare() {
         local.prepare()
-        remoteSources.forEach { it.prepare() }
+        for (remote in remoteSources) remote.prepare()
     }
 
     /**

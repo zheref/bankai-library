@@ -138,6 +138,9 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   wrapped as that step's `RepoSyncError` (`FailedPulling` for a remote that times out),
   and only a cancelled fetch or save lets it propagate. The `SnapshotReceiver` is handed to the body
   only: `RepositoryFlow` doesn't implement it, as the Swift and TypeScript ones do.
+- **`DataSource.prepare()` suspends** (and so does `Repository.prepare()`), where Swift's
+  and TypeScript's are synchronous: it exists to open databases and files, which a
+  coroutine caller should be able to move off its thread without blocking it.
 - **`RepoSyncError`** is a sealed `Exception` (`FailedStoring`, `FailedPushing`,
   `FailedRetrieving`, `FailedPulling`) carrying `originalError` as its `cause`.
 - **Not ported:** `Codable` conformances (no serialization library here); `subscript(safe:)`
