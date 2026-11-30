@@ -48,53 +48,57 @@ public sealed interface RepoSnapshot<out T> {
 }
 
 /**
- * The sending side of a [RepositoryFlow], handed to the flow's body. Every call after
- * the flow has completed or failed is ignored. Safe to call from any thread.
+ * The sending side of one run of a [RepositoryFlow], handed to the flow's body. Every
+ * call after that run has completed or failed is ignored. Safe to call from any thread.
  */
 public interface SnapshotReceiver<in T> {
-    /** Sends a local snapshot. Completes the flow when only a local snapshot is expected. */
+    /** Sends a local snapshot. Completes the run when only a local snapshot is expected. */
     public fun sendLocal(data: T)
 
-    /** Sends a remote snapshot [from] the named remote. Completes the flow unless [hold]. */
+    /** Sends a remote snapshot [from] the named remote. Completes the run unless [hold]. */
     public fun sendRemote(data: T, from: String? = null, hold: Boolean = false)
 
-    /** Completes the flow without another snapshot. */
+    /** Completes the run without another snapshot, even with remotes still pending. */
     public fun giveUp()
 
-    /** Fails the flow with [error]. */
+    /** Fails the run with [error]. */
     public fun fail(error: RepoSyncError)
 }
 
 /**
- * A one-shot flow of snapshots over time: a local snapshot, then zero or more remote
+ * A cold flow of snapshots over time: a local snapshot, then zero or more remote
  * snapshots, then completion or failure. Nothing runs until it is consumed, in one of
  * two ways:
  *
- * - [run] in a [CoroutineScope], delivering to the [onLocal], [onRemote], [onFailure]
- *   and [onCompletion] handlers (register them before calling [run]), or
- * - [snapshots], a cold [Flow] that completes when the repository flow completes and
- *   throws the [RepoSyncError] when it fails.
+ * - [snapshots], a cold [Flow]. Every collection runs the [body] afresh and
+ *   independently, with its own [SnapshotReceiver], so `retry`, `repeatWhen` or a
+ *   restarted `shareIn` fetch again, and cancelling one collection leaves the others
+ *   running. A collection completes when its run completes and throws the
+ *   [RepoSyncError] when it fails.
+ * - [run] in a [CoroutineScope]: a thin callback adapter over one collection of
+ *   [snapshots], delivering to the [onLocal], [onRemote], [onFailure] and
+ *   [onCompletion] handlers (register them before calling [run]). [run] can be called
+ *   once, and [hasCompleted] describes that run only; collect [snapshots] for more.
  *
- * A flow has exactly one consumer and runs at most once: a second [run] or [snapshots],
- * or a second collection of the same [snapshots], throws [IllegalStateException]. Fetch
- * again for a fresh flow.
+ * In each collection the [body] runs in the collector's coroutine scope. It is cancelled
+ * when the collector stops (or its [Job] is cancelled) and once its run has completed or
+ * failed, and **the collector waits for it to finish**. So the body must be cooperative
+ * with cancellation: suspend through cancellable calls, check `ensureActive()` in long
+ * loops and wrap blocking I/O in `runInterruptible`; a body that ignores cancellation
+ * holds its collector until it returns. A body that returns without completing its run
+ * completes it, and an exception escaping the body fails it with
+ * [RepoSyncError.FailedRetrieving] (or with the [RepoSyncError] it threw).
  *
- * The [body] runs in the consumer's coroutine scope. It is cancelled when the consumer
- * stops (or its [Job] is cancelled) and once the flow has completed or failed. A body
- * that returns without completing the flow completes it, and an exception escaping the
- * body fails it with [RepoSyncError.FailedRetrieving] (or with the [RepoSyncError] it
- * threw).
- *
- * @property onlyLocalExpected Whether the flow completes right after its local snapshot.
+ * @property onlyLocalExpected Whether a run completes right after its local snapshot.
  */
 public class RepositoryFlow<T>(
     public val onlyLocalExpected: Boolean = false,
     private val body: suspend (SnapshotReceiver<T>) -> Unit,
 ) {
-    private val claimed = AtomicBoolean(false)
+    private val ran = AtomicBoolean(false)
 
     @Volatile
-    private var completed = false
+    private var runCompleted = false
 
     @Volatile
     private var yieldLocal: (T) -> Unit = {}
@@ -108,8 +112,12 @@ public class RepositoryFlow<T>(
     @Volatile
     private var yieldCompletion: () -> Unit = {}
 
-    /** Whether the flow has completed, failed or been cancelled. */
-    public val hasCompleted: Boolean get() = completed
+    /**
+     * Whether the [Job] that [run] returned has completed: after the run completed or
+     * failed, or once the job was cancelled, even before it started collecting. `false`
+     * before [run] is called. Collections of [snapshots] do not change it.
+     */
+    public val hasCompleted: Boolean get() = runCompleted
 
     /** Handles the local snapshot when consumed with [run]. */
     public fun onLocal(handler: (T) -> Unit): RepositoryFlow<T> = apply { yieldLocal = handler }
@@ -124,17 +132,19 @@ public class RepositoryFlow<T>(
     public fun onCompletion(handler: () -> Unit): RepositoryFlow<T> = apply { yieldCompletion = handler }
 
     /**
-     * Starts the flow in [scope], delivering to the `on…` handlers. Cancel the returned
-     * [Job] to stop it: no handler is called after that.
+     * Collects [snapshots] once in [scope], delivering to the `on…` handlers. Cancel the
+     * returned [Job] to stop it: no handler is called after that.
      *
      * An exception thrown by a handler is never reported to [onFailure]; it fails the
      * job and reaches [scope]'s exception handling like any other uncaught exception.
+     *
+     * @throws IllegalStateException when [run] has already been called on this flow.
      */
     public fun run(scope: CoroutineScope): Job {
-        val snapshots = snapshots()
-        return scope.launch {
+        check(ran.compareAndSet(false, true)) { ALREADY_RAN }
+        val job = scope.launch {
             var failed = false
-            snapshots
+            snapshots()
                 .catch { error ->
                     if (error !is RepoSyncError) throw error
                     failed = true
@@ -148,46 +158,39 @@ public class RepositoryFlow<T>(
                 }
             if (!failed) yieldCompletion()
         }
+        job.invokeOnCompletion { runCompleted = true }
+        return job
     }
 
     /**
-     * Claims the flow and returns its snapshots as a cold [Flow], collectable once. The
-     * returned flow completes when this one completes and throws its [RepoSyncError]
-     * when it fails.
+     * The snapshots as a cold [Flow]. Each collection runs the [body] afresh, completes
+     * when that run completes and throws its [RepoSyncError] when it fails.
      */
-    public fun snapshots(): Flow<RepoSnapshot<T>> {
-        check(claimed.compareAndSet(false, true)) { ALREADY_RAN }
-        val collected = AtomicBoolean(false)
-        return flow {
-            check(collected.compareAndSet(false, true)) { ALREADY_RAN }
+    public fun snapshots(): Flow<RepoSnapshot<T>> = flow {
+        coroutineScope {
+            val events = Channel<Event<T>>(Channel.UNLIMITED)
+            val receiver = ChannelReceiver(events, onlyLocalExpected)
+            val producer = launch {
+                try {
+                    body(receiver)
+                    receiver.giveUp()
+                } catch (error: Throwable) {
+                    // Our own cancellation: the collector has gone, nothing to report.
+                    if (error is CancellationException) ensureActive()
+                    receiver.fail(error as? RepoSyncError ?: RepoSyncError.FailedRetrieving(error))
+                }
+            }
             try {
-                coroutineScope {
-                    val events = Channel<Event<T>>(Channel.UNLIMITED)
-                    val receiver = ChannelReceiver(events, onlyLocalExpected)
-                    val producer = launch {
-                        try {
-                            body(receiver)
-                            receiver.giveUp()
-                        } catch (error: Throwable) {
-                            // Our own cancellation: the consumer has gone, nothing to report.
-                            if (error is CancellationException) ensureActive()
-                            receiver.fail(error as? RepoSyncError ?: RepoSyncError.FailedRetrieving(error))
-                        }
-                    }
-                    try {
-                        for (event in events) {
-                            when (event) {
-                                is Event.Snapshot -> emit(event.snapshot)
-                                is Event.Failure -> throw event.error
-                                Event.Complete -> break
-                            }
-                        }
-                    } finally {
-                        producer.cancel()
+                for (event in events) {
+                    when (event) {
+                        is Event.Snapshot -> emit(event.snapshot)
+                        is Event.Failure -> throw event.error
+                        Event.Complete -> break
                     }
                 }
             } finally {
-                completed = true
+                // Waits for the body: see the class documentation on cancellation.
+                producer.cancel()
             }
         }
     }
@@ -237,6 +240,6 @@ public class RepositoryFlow<T>(
 
     private companion object {
         const val ALREADY_RAN =
-            "RepositoryFlow already ran: a flow has one consumer; fetch again for a new flow."
+            "RepositoryFlow.run was already called: it runs once; collect snapshots() to run the flow again."
     }
 }

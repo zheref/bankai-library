@@ -91,6 +91,10 @@ public class Repository<V : Traceable<*>, F : Filter>(
      * failing source, and pulls no further remotes.
      *
      * Snapshots are copies: the list the local source returned is never modified.
+     *
+     * The returned flow is cold: every collection of [RepositoryFlow.snapshots] reads the
+     * local source and pulls the remotes again, from the remotes held when [fetch] was
+     * called.
      */
     public fun fetch(filter: F? = null): RepositoryFlow<List<V>> {
         val remotes = if (filter?.onlyLocally == true) emptyList() else remoteSources.toList()

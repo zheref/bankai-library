@@ -23,9 +23,10 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
     its absolute value, as in TypeScript), `inWhole` with `CalendarUnit`;
     `Int.weeks`, `Int.months`, `Int.years`; `List.first(n)`, `Iterable.bisect` and
     `Bisection`.
-  - `Repository`, `RepositoryFlow`, `RepoSnapshot`, `RepoSyncError`, `SnapshotReceiver`
-    and the `Filter`, `Traceable`, `DataSource` (a `suspend fun prepare()`),
-    `LocalDataSource`, `RemoteDataSource` interfaces.
+  - `Repository`, `RepositoryFlow` (`snapshots()` is a cold `Flow` that fetches afresh on
+    every collection; `run(scope)` is a one-run callback adapter), `RepoSnapshot`,
+    `RepoSyncError`, `SnapshotReceiver` and the `Filter`, `Traceable`, `DataSource` (a
+    `suspend fun prepare()`), `LocalDataSource`, `RemoteDataSource` interfaces.
 - Tests for BankaiUDF's Redux core (`createStore`, typed and same-thread-enforced stores,
   `applyMiddleware`, `combineReducers`, `compose`, thunks), which shipped untested.
 

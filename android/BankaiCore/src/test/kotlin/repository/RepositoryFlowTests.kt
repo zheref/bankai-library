@@ -9,8 +9,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.retry
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -70,7 +73,7 @@ class RepositoryFlowTests {
         }
 
         assertEquals(listOf(RepoSnapshot.Local(1), RepoSnapshot.Remote(2, "api")), flow.snapshots().toList())
-        assertTrue(flow.hasCompleted)
+        assertFalse(flow.hasCompleted) // describes run() only
     }
 
     @Test
@@ -81,7 +84,6 @@ class RepositoryFlowTests {
 
         val error = assertFailsWith<RepoSyncError.FailedPulling> { failing.snapshots().toList() }
         assertEquals("x", error.originalError.message)
-        assertTrue(failing.hasCompleted)
     }
 
     @Test
@@ -112,24 +114,116 @@ class RepositoryFlowTests {
         advanceUntilIdle()
 
         assertFalse(reachedTheEnd)
-        assertTrue(flow.hasCompleted)
     }
 
     @Test
-    fun testRefusesASecondConsumerInsteadOfHanging() = runTest {
+    fun testEveryCollectionRunsTheBodyAfresh() = runTest {
+        var runs = 0
+        val flow = RepositoryFlow<Int> { receiver ->
+            runs++
+            receiver.sendLocal(runs)
+            receiver.sendRemote(runs * 10, "api")
+        }
+        val snapshots = flow.snapshots()
+
+        assertEquals(listOf(RepoSnapshot.Local(1), RepoSnapshot.Remote(10, "api")), snapshots.toList())
+        assertEquals(listOf(RepoSnapshot.Local(2), RepoSnapshot.Remote(20, "api")), snapshots.toList())
+        assertEquals(listOf(RepoSnapshot.Local(3), RepoSnapshot.Remote(30, "api")), flow.snapshots().toList())
+        assertEquals(3, runs)
+    }
+
+    @Test
+    fun testRetryRunsTheBodyAgainAfterAFailure() = runTest {
+        var attempts = 0
+        val flow = RepositoryFlow<Int> { receiver ->
+            attempts++
+            receiver.sendLocal(attempts)
+            if (attempts == 1) receiver.fail(RepoSyncError.FailedPulling(IllegalStateException("offline")))
+            else receiver.sendRemote(attempts * 10, "api")
+        }
+
+        val snapshots = flow.snapshots().retry(1) { it is RepoSyncError.FailedPulling }.toList()
+
+        assertEquals(2, attempts)
+        assertEquals(
+            listOf(RepoSnapshot.Local(1), RepoSnapshot.Local(2), RepoSnapshot.Remote(20, "api")),
+            snapshots,
+        )
+    }
+
+    @Test
+    fun testCancellingOneCollectionLeavesAnotherRunning() = runTest {
+        var runs = 0
+        val flow = RepositoryFlow<Int> { receiver ->
+            val run = ++runs
+            receiver.sendLocal(run)
+            delay(10)
+            receiver.sendRemote(run * 10, "api")
+        }
+        val first = mutableListOf<RepoSnapshot<Int>>()
+        val second = mutableListOf<RepoSnapshot<Int>>()
+
+        val cancelled = launch { flow.snapshots().toList(first) }
+        val kept = launch { flow.snapshots().toList(second) }
+        advanceTimeBy(5)
+        cancelled.cancel()
+        kept.join()
+
+        assertEquals(listOf<RepoSnapshot<Int>>(RepoSnapshot.Local(1)), first)
+        assertEquals(listOf(RepoSnapshot.Local(2), RepoSnapshot.Remote(20, "api")), second)
+        assertTrue(kept.isCompleted && !kept.isCancelled)
+    }
+
+    @Test
+    fun testRunsOnceThroughTheCallbacksButSnapshotsStayCollectable() = runTest {
         val flow = RepositoryFlow<Int>(onlyLocalExpected = true) { it.sendLocal(1) }
         collect(flow)
 
         assertFailsWith<IllegalStateException> { flow.run(this) }
-        assertFailsWith<IllegalStateException> { flow.snapshots() }
+        assertEquals(listOf<RepoSnapshot<Int>>(RepoSnapshot.Local(1)), flow.snapshots().toList())
     }
 
     @Test
-    fun testRefusesToCollectTheSameSnapshotsTwice() = runTest {
-        val snapshots = RepositoryFlow<Int>(onlyLocalExpected = true) { it.sendLocal(1) }.snapshots()
-        snapshots.toList()
+    fun testHasCompletedFollowsTheRunJob() = runTest {
+        val flow = RepositoryFlow<Int>(onlyLocalExpected = true) { it.sendLocal(1) }
+        assertFalse(flow.hasCompleted)
 
-        assertFailsWith<IllegalStateException> { snapshots.toList() }
+        flow.snapshots().toList()
+        assertFalse(flow.hasCompleted) // a collection is not the run
+
+        flow.run(this).join()
+        assertTrue(flow.hasCompleted)
+    }
+
+    // The run's Job is cancelled before it starts collecting: nothing is delivered, and
+    // the run still reads as completed.
+    @Test
+    fun testHasCompletedWhenTheRunIsCancelledBeforeItCollects() = runTest {
+        var ran = false
+        val flow = RepositoryFlow<Int> { ran = true; it.sendLocal(1) }
+
+        val job = flow.run(this)
+        job.cancel()
+        job.join()
+
+        assertFalse(ran)
+        assertTrue(flow.hasCompleted)
+    }
+
+    @Test
+    fun testGivingUpAfterTheLocalSnapshotCompletesWithRemotesPending() = runTest {
+        var reachedTheEnd = false
+        val flow = RepositoryFlow<Int> { receiver ->
+            receiver.sendLocal(1)
+            receiver.giveUp()
+            receiver.sendRemote(2, "api") // ignored: the run has completed
+            delay(1_000)
+            reachedTheEnd = true
+        }
+
+        assertEquals(listOf(Event.Local(1), Event.Complete), collect(flow))
+        advanceUntilIdle()
+        assertFalse(reachedTheEnd) // the body is cancelled once the run completes
     }
 
     @Test

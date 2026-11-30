@@ -125,12 +125,21 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   "-1 minute", `digitalDuration()` → "-01:05"), where a sign on every field ("-1:-5") used
   to leak through. In the repository, `onlyLocally` skips the remotes,
   a repository without remotes completes, a failed retrieve or pull stops the fetch,
-  `save` honours `attemptPush`, the local source's list is never mutated, and a flow has
-  one consumer (a second `run`/`snapshots`/collection throws).
-- **`RepositoryFlow` runs on coroutines.** `run(scope)` launches in the caller's scope and
-  returns its `Job`; Combine's `republish()` becomes `snapshots()`, a cold `Flow` that
-  throws `RepoSyncError`. The body runs in the consumer's scope and is cancelled when the
-  consumer stops or the flow completes, where Swift and TypeScript let it run on.
+  `save` honours `attemptPush`, and the local source's list is never mutated.
+- **`RepositoryFlow` runs on coroutines, and `snapshots()` is genuinely cold.** Combine's
+  `republish()` becomes `snapshots()`, a cold `Flow` that throws `RepoSyncError`. Every
+  collection runs the body afresh and independently, with its own receiver, so `retry`,
+  `repeatWhen` and a restarted `shareIn` fetch again, and cancelling one collection leaves
+  the others running. TypeScript's `RepositoryFlow` is a single-use async generator (one
+  consumer, at most one run; a second `run()`/`snapshots()` throws) and Swift's a
+  one-shot subject; a Kotlin `Flow` that threw on its second collection would break the
+  operators that re-collect. The callback adapter (`onLocal`/`onRemote`/`onFailure`/
+  `onCompletion` + `run(scope)`) stays single-use: `run` collects once, returns its `Job`
+  and throws when called again, and `hasCompleted` describes that run only, set when its
+  `Job` completes (a job cancelled before it collects counts as completed). The body runs
+  in the collector's scope and is cancelled when the collector stops or the run
+  completes, where Swift and TypeScript let it run on; the collector waits for it, so a
+  body must cooperate with cancellation.
   Cancellation is never wrapped as a `RepoSyncError`; any other exception escaping the
   body (a timeout included) fails the flow. `Repository` decides by the caller's state,
   not the throwable's type: anything a source throws while the fetch or save is still
