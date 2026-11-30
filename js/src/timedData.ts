@@ -104,8 +104,18 @@ function ticking<T>(
             return;
           }
           const delayMs = deadline - scheduler.now();
-          if (delayMs <= 0) fire();
-          else cancel = scheduler.schedule(fire, delayMs);
+          if (delayMs <= 0) {
+            fire();
+            return;
+          }
+          // A scheduler may call back before schedule() returns (test doubles often do):
+          // the canceller of a timer that has already fired must not look like a pending one.
+          let fired = false;
+          const stop = scheduler.schedule(() => {
+            fired = true;
+            fire();
+          }, delayMs);
+          if (!fired) cancel = stop;
         },
         close() {
           const armed = cancel;

@@ -449,3 +449,38 @@ describe("createFlow — Kotlin createFlow / Swift AnyPublisher.create", () => {
     });
   });
 });
+
+describe("createFlow — a next() made from inside the collector", () => {
+  it("settles after the next() that started the flow", async () => {
+    let inner: Promise<IteratorResult<number, void>> | undefined;
+    const flow = createFlow<number>((send) => {
+      inner = flow.next();
+      send({ type: "value", value: 1 });
+      send({ type: "value", value: 2 });
+    });
+    const outer = flow.next();
+    expect(await peek(outer)).toEqual(["fulfilled", { done: false, value: 1 }]);
+    expect(await peek(inner as Promise<IteratorResult<number, void>>)).toEqual([
+      "fulfilled",
+      { done: false, value: 2 },
+    ]);
+    await flow.return();
+  });
+
+  it("keeps request order when the collector sends before asking", async () => {
+    let inner: Promise<IteratorResult<number, void>> | undefined;
+    const flow = createFlow<number>((send) => {
+      send({ type: "value", value: 1 });
+      inner = flow.next();
+      send({ type: "value", value: 2 });
+      send({ type: "complete" });
+    });
+    const outer = flow.next();
+    expect(await peek(outer)).toEqual(["fulfilled", { done: false, value: 1 }]);
+    expect(await peek(inner as Promise<IteratorResult<number, void>>)).toEqual([
+      "fulfilled",
+      { done: false, value: 2 },
+    ]);
+    expect(await flow.next()).toEqual({ done: true, value: undefined });
+  });
+});

@@ -324,3 +324,20 @@ describe("timed data with overlapping next() calls", () => {
     expect(armed.size).toBe(0);
   });
 });
+
+describe("a scheduler that calls back synchronously", () => {
+  it("still yields every tick and ends", async () => {
+    // Test schedulers often fire inside schedule(); the stream must not take the
+    // canceller of a timer that has already fired for a pending one.
+    const immediate: TimerScheduler = {
+      now: () => 0,
+      schedule(callback) {
+        callback();
+        return () => {};
+      },
+    };
+    const values: number[] = [];
+    for await (const value of secondsCounter(3, { scheduler: immediate })) values.push(value);
+    expect(values).toEqual([1, 2, 3]);
+  });
+});

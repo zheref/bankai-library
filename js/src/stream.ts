@@ -93,7 +93,8 @@ export function createStream<T>(
   const bufferSize = options.bufferSize ?? Number.POSITIVE_INFINITY;
   const signal = options.signal;
   const buffer: T[] = [];
-  // Invariant: requests wait only while the buffer is empty.
+  // Invariant: requests wait only while the buffer is empty, except while the producer is
+  // starting (values sent then are buffered and flushed in request order afterwards).
   const waiters: Waiter<T>[] = [];
   let started = false;
   let starting = false;
@@ -126,9 +127,18 @@ export function createStream<T>(
     }
   };
 
+  /** Hands buffered values to waiting requests, oldest value to oldest request. */
+  const flush = (): void => {
+    while (waiters.length > 0 && buffer.length > 0) {
+      (waiters.shift() as Waiter<T>).resolve({ done: false, value: buffer.shift() as T });
+    }
+  };
+
   const end = (how: Ending): boolean => {
     if (ending) return false;
     ending = how;
+    // Values buffered while the producer was starting still come before the ending.
+    flush();
     for (const waiter of waiters.splice(0)) deliverEnding(waiter);
     close();
     return true;
@@ -141,7 +151,9 @@ export function createStream<T>(
   const sink: StreamSink<T> = {
     value(value) {
       if (ending) return false;
-      const waiter = waiters.shift();
+      // While the producer is starting, values go through the buffer (and its bound), and
+      // are handed out in request order once `start` returns.
+      const waiter = starting ? undefined : waiters.shift();
       if (waiter) {
         waiter.resolve({ done: false, value });
         if (waiters.length > 0) demand();
@@ -189,16 +201,21 @@ export function createStream<T>(
 
   const iterator: CancellableAsyncIterator<T> = {
     next() {
-      if (!started) begin();
-      if (buffer.length > 0) return Promise.resolve({ done: false, value: buffer.shift() as T });
+      if (waiters.length === 0 && buffer.length > 0) {
+        return Promise.resolve({ done: false, value: buffer.shift() as T });
+      }
       return new Promise<IteratorResult<T, void>>((resolve, reject) => {
         const waiter: Waiter<T> = { resolve, reject };
         if (ending) {
           deliverEnding(waiter);
           return;
         }
+        // Queue before starting: a next() made from inside the producer's start then
+        // waits behind this one, so requests settle in the order they were made.
         waiters.push(waiter);
-        demand();
+        if (!started) begin();
+        if (!starting) flush();
+        if (waiters.includes(waiter)) demand();
       });
     },
     return() {
