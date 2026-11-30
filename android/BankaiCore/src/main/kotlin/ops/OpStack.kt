@@ -106,12 +106,18 @@ public data class OpStack(
     /**
      * This stack with the first operation named [opName] completed. An unknown name
      * returns this stack unchanged.
+     *
+     * Names are not unique, and the first operation with the name is resolved even when
+     * it has already resolved, as in the Swift and TypeScript packages: a later operation
+     * sharing the name is never reached by name. Give concurrent operations distinct
+     * names.
      */
     public fun completed(opName: String): OpStack = resolving(opName, OpStatus.Completed)
 
     /**
      * This stack with the first operation named [opName] failed with [error]. An
-     * unknown name returns this stack unchanged.
+     * unknown name returns this stack unchanged. Like [completed], it resolves the first
+     * operation with the name even when that one has already resolved.
      */
     public fun failed(opName: String, error: OpError): OpStack =
         resolving(opName, OpStatus.Failed(error))

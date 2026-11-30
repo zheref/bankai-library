@@ -126,4 +126,21 @@ class OpStackTests {
         assertEquals(listOf(OpStatus.Completed, OpStatus.Ongoing), stack.ops.map { it.status })
     }
 
+    // Parity with js/src/opStack.ts: the first op with the name is resolved again even
+    // when it has already resolved, so a second op sharing the name never resolves by name.
+    @Test
+    fun testResolvingTheSameNameAgainReResolvesTheFirstOp() {
+        val error = OpError("offline")
+        val once = OpStack.idle("home")
+            .pushing(Op.starting("load"))
+            .pushing(Op.starting("load"))
+            .completed("load")
+
+        val twice = once.completed("load")
+        assertEquals(listOf(OpStatus.Completed, OpStatus.Ongoing), twice.ops.map { it.status })
+
+        val failed = twice.failed("load", error)
+        assertEquals(listOf(OpStatus.Failed(error), OpStatus.Ongoing), failed.ops.map { it.status })
+    }
+
 }
