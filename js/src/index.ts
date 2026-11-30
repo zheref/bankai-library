@@ -13,6 +13,7 @@ export * from "./flow.js";
 export * from "./listGroup.js";
 export * from "./opStack.js";
 export * from "./repository.js";
+export type { CancellableAsyncIterator } from "./stream.js";
 export * from "./strings.js";
 export * from "./time.js";
 export * from "./timedData.js";

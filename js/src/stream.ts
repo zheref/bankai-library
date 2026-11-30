@@ -1,0 +1,196 @@
+/**
+ * The async iterator behind `createFlow` and the timed-data streams. Internal, apart from
+ * the `CancellableAsyncIterator` type.
+ *
+ * An async generator cannot be stopped while it waits: its `return()` queues behind the
+ * pending `next()`, so a producer that never sends again leaves both hanging and its
+ * teardown never runs. This iterator is written by hand so that `return()` and `throw()`
+ * end the stream at once, whatever is pending.
+ */
+
+import type { AbortSignalLike } from "./timedData.js";
+
+/**
+ * A single-use async iterator — what `createFlow`, `secondsCounter`, `countdown` and
+ * `dateFlow` return — that a consumer can stop at any time, even while a `next()` is
+ * pending. Use it with `for await`, or drive it by hand:
+ *
+ * - `next()` calls may overlap; they settle in the order they were made.
+ * - `return()` ends the stream at once: every pending `next()` settles with
+ *   `{ done: true }`, buffered values are discarded, the producer is stopped (its
+ *   teardown runs, or its timer is cancelled) and the promise resolves `{ done: true }`.
+ * - `throw(error)` does the same, then rejects with `error`. Its declared result is what
+ *   `for await` requires of a `throw()`; the promise never resolves.
+ *
+ * Once ended, `next()` resolves `{ done: true }`. It is its own async iterable, so a
+ * second `for await` over the same iterator ends at once.
+ */
+export interface CancellableAsyncIterator<T> extends AsyncIterator<T, void, undefined> {
+  next(): Promise<IteratorResult<T, void>>;
+  return(): Promise<IteratorReturnResult<void>>;
+  throw(error?: unknown): Promise<IteratorReturnResult<void>>;
+  [Symbol.asyncIterator](): CancellableAsyncIterator<T>;
+}
+
+/** Where a producer pushes. Each method returns `false` when the event was dropped. */
+export interface StreamSink<T> {
+  /** Delivers a value; dropped once the stream ended, or while a bounded buffer is full. */
+  value(value: T): boolean;
+  /** Ends the stream after the buffered values. */
+  complete(): boolean;
+  /** Fails the stream after the buffered values: the next `next()` rejects with `error`. */
+  fail(error: unknown): boolean;
+}
+
+/** What a started producer hands back. Both hooks are optional. */
+export interface StreamProducer {
+  /** A consumer waits and nothing is buffered. Called once per waiting `next()`. */
+  demand?(): void;
+  /** The stream ended, for any reason. Called once, synchronously. */
+  close?(): void;
+}
+
+export interface StreamOptions {
+  /** How many values may wait for the consumer. Defaults to `Infinity`. */
+  bufferSize?: number;
+  /** Ends the stream quietly when aborted, discarding buffered values. */
+  signal?: AbortSignalLike | undefined;
+}
+
+type Ending = { readonly failed: false } | { readonly failed: true; readonly error: unknown };
+
+interface Waiter<T> {
+  resolve(result: IteratorResult<T, void>): void;
+  reject(error: unknown): void;
+}
+
+const finished = (): IteratorReturnResult<void> => ({ done: true, value: undefined });
+
+/**
+ * Builds a stream whose producer starts on the first `next()`. `start` receives the sink
+ * and returns the producer's hooks; a `start` that throws fails the stream.
+ */
+export function createStream<T>(
+  start: (sink: StreamSink<T>) => StreamProducer | void,
+  options: StreamOptions = {},
+): CancellableAsyncIterator<T> {
+  const bufferSize = options.bufferSize ?? Number.POSITIVE_INFINITY;
+  const signal = options.signal;
+  const buffer: T[] = [];
+  // Invariant: requests wait only while the buffer is empty.
+  const waiters: Waiter<T>[] = [];
+  let started = false;
+  let starting = false;
+  let closed = false;
+  let ending: Ending | undefined;
+  let producer: StreamProducer | undefined;
+
+  const close = (): void => {
+    signal?.removeEventListener("abort", onAbort);
+    // A producer that ends the stream while it is still starting is closed as soon as
+    // `start` returns, once its hooks are known.
+    if (closed || starting) return;
+    closed = true;
+    producer?.close?.();
+  };
+
+  /** Settles one request with the ending: a failure is delivered once, then `done`. */
+  const deliverEnding = (waiter: Waiter<T>): void => {
+    if (ending?.failed) {
+      const { error } = ending;
+      ending = { failed: false };
+      waiter.reject(error);
+    } else {
+      waiter.resolve(finished());
+    }
+  };
+
+  const end = (how: Ending): boolean => {
+    if (ending) return false;
+    ending = how;
+    for (const waiter of waiters.splice(0)) deliverEnding(waiter);
+    close();
+    return true;
+  };
+
+  const demand = (): void => {
+    if (!ending && !starting) producer?.demand?.();
+  };
+
+  const sink: StreamSink<T> = {
+    value(value) {
+      if (ending) return false;
+      const waiter = waiters.shift();
+      if (waiter) {
+        waiter.resolve({ done: false, value });
+        if (waiters.length > 0) demand();
+        return true;
+      }
+      if (buffer.length >= bufferSize) return false;
+      buffer.push(value);
+      return true;
+    },
+    complete: () => end({ failed: false }),
+    fail: (error) => end({ failed: true, error }),
+  };
+
+  function onAbort(): void {
+    if (ending) return;
+    buffer.length = 0;
+    end({ failed: false });
+  }
+
+  const begin = (): void => {
+    started = true;
+    if (signal?.aborted) {
+      end({ failed: false });
+      return;
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+    starting = true;
+    try {
+      producer = start(sink) ?? undefined;
+    } catch (error) {
+      end({ failed: true, error });
+    } finally {
+      starting = false;
+    }
+    if (ending) close();
+  };
+
+  /** The consumer leaves: end quietly, whatever was buffered or still to be delivered. */
+  const leave = (): void => {
+    started = true;
+    buffer.length = 0;
+    if (ending?.failed) ending = { failed: false };
+    if (!end({ failed: false })) close();
+  };
+
+  const iterator: CancellableAsyncIterator<T> = {
+    next() {
+      if (!started) begin();
+      if (buffer.length > 0) return Promise.resolve({ done: false, value: buffer.shift() as T });
+      return new Promise<IteratorResult<T, void>>((resolve, reject) => {
+        const waiter: Waiter<T> = { resolve, reject };
+        if (ending) {
+          deliverEnding(waiter);
+          return;
+        }
+        waiters.push(waiter);
+        demand();
+      });
+    },
+    return() {
+      leave();
+      return Promise.resolve(finished());
+    },
+    throw(error?: unknown) {
+      leave();
+      return Promise.reject(error);
+    },
+    [Symbol.asyncIterator]() {
+      return iterator;
+    },
+  };
+  return iterator;
+}

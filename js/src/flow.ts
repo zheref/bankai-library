@@ -1,10 +1,11 @@
 /**
- * `createFlow` — builds an async generator from a callback-style producer. The TypeScript
+ * `createFlow` — builds an async iterator from a callback-style producer. The TypeScript
  * counterpart of Kotlin BankaiUDF's `createFlow` (`rx/Convenience.kt`, over `callbackFlow`)
  * and Swift BankaiCore's `AnyPublisher.create` (`TimedData.swift`), both of which hand the
  * producer a function taking a `ZEvent` and expect a way to cancel it back.
  */
 
+import { type CancellableAsyncIterator, createStream } from "./stream.js";
 import type { AbortSignalLike } from "./timedData.js";
 
 /** What a producer sends: a value, completion, or failure. Swift/Kotlin `ZEvent`. */
@@ -39,17 +40,19 @@ export interface CreateFlowOptions {
 }
 
 /**
- * Turns a push-based producer — an event listener, a socket, a callback API — into an
- * async generator.
+ * Turns a push-based producer — an event listener, a socket, a callback API — into a
+ * single-use `CancellableAsyncIterator`.
  *
  * - **Lazy.** `collector` runs on the first `next()` (the first turn of a `for await`),
- *   once per generator; call `createFlow` again for another run.
+ *   once per iterator; call `createFlow` again for another run.
  * - **Back-pressure.** A producer cannot be paused, so values wait in a buffer until the
  *   consumer asks for them (see `bufferSize`). Completion and failure are delivered after
  *   every buffered value; a failure is thrown from the iteration.
  * - **Cancellation.** The teardown runs exactly once, synchronously, as soon as the flow
  *   ends for any reason: the producer sends `complete` or `failure`, `collector` throws,
- *   the consumer leaves the loop, or `signal` aborts. A teardown returned after the
+ *   the consumer leaves the loop or calls `return()` / `throw()`, or `signal` aborts.
+ *   `return()` and `throw()` take effect at once, even while a `next()` waits on a silent
+ *   producer: that `next()` settles with `{ done: true }`. A teardown returned after the
  *   producer already ended the flow runs as soon as `collector` returns. Every event sent
  *   after the end is dropped.
  *
@@ -65,97 +68,26 @@ export interface CreateFlowOptions {
 export function createFlow<T>(
   collector: FlowCollector<T>,
   options: CreateFlowOptions = {},
-): AsyncGenerator<T, void, undefined> {
+): CancellableAsyncIterator<T> {
   const bufferSize = options.bufferSize ?? Number.POSITIVE_INFINITY;
   if (Number.isNaN(bufferSize) || bufferSize < 1 || (Number.isFinite(bufferSize) && !Number.isInteger(bufferSize))) {
     throw new RangeError(`createFlow needs a bufferSize that is a positive integer or Infinity; got ${bufferSize}.`);
   }
-  return run(collector, bufferSize, options.signal);
-}
-
-async function* run<T>(
-  collector: FlowCollector<T>,
-  bufferSize: number,
-  signal: AbortSignalLike | undefined,
-): AsyncGenerator<T, void, undefined> {
-  if (signal?.aborted) return;
-
-  const buffer: T[] = [];
-  let ended: { readonly failed: false } | { readonly failed: true; readonly error: unknown } | undefined;
-  let teardown: (() => void) | undefined;
-  let collectorReturned = false;
-  let tornDown = false;
-  let wake: (() => void) | undefined;
-
-  const notify = (): void => {
-    const resolve = wake;
-    wake = undefined;
-    resolve?.();
-  };
-
-  const release = (): void => {
-    signal?.removeEventListener("abort", onAbort);
-    if (tornDown || !collectorReturned) return;
-    tornDown = true;
-    teardown?.();
-  };
-
-  const end = (how: NonNullable<typeof ended>): void => {
-    ended = how;
-    notify();
-    release();
-  };
-
-  const send: FlowEmitter<T> = (event) => {
-    if (ended) return false;
-    switch (event.type) {
-      case "value":
-        if (buffer.length >= bufferSize) return false;
-        buffer.push(event.value);
-        notify();
-        return true;
-      case "complete":
-        end({ failed: false });
-        return true;
-      case "failure":
-        end({ failed: true, error: event.error });
-        return true;
-    }
-  };
-
-  function onAbort(): void {
-    if (ended) return;
-    buffer.length = 0;
-    end({ failed: false });
-  }
-
-  signal?.addEventListener("abort", onAbort, { once: true });
-  try {
-    const stop = collector(send);
-    if (typeof stop === "function") teardown = stop;
-  } catch (error) {
-    if (!ended) ended = { failed: true, error };
-  }
-  collectorReturned = true;
-  if (ended) release();
-
-  try {
-    while (true) {
-      if (buffer.length > 0) {
-        yield buffer.shift() as T;
-        continue;
-      }
-      if (ended) {
-        if (ended.failed) throw ended.error;
-        return;
-      }
-      await new Promise<void>((resolve) => {
-        wake = resolve;
-      });
-    }
-  } finally {
-    // The consumer left (or the flow ended): stop the producer and drop late events.
-    ended ??= { failed: false };
-    release();
-  }
+  return createStream<T>(
+    (sink) => {
+      const send: FlowEmitter<T> = (event) => {
+        switch (event.type) {
+          case "value":
+            return sink.value(event.value);
+          case "complete":
+            return sink.complete();
+          case "failure":
+            return sink.fail(event.error);
+        }
+      };
+      const teardown = collector(send);
+      return typeof teardown === "function" ? { close: () => teardown() } : undefined;
+    },
+    { bufferSize, signal: options.signal },
+  );
 }

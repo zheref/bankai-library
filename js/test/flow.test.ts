@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { type FlowEmitter, createFlow } from "../src/index.js";
+import { type AbortSignalLike, type FlowEmitter, createFlow } from "../src/index.js";
 
 async function drain<T>(stream: AsyncIterable<T>): Promise<T[]> {
   const values: T[] = [];
@@ -23,6 +23,37 @@ function handDriven<T>() {
 /** Lets pending promise callbacks run; no timers involved. */
 async function tick(): Promise<void> {
   for (let i = 0; i < 5; i++) await Promise.resolve();
+}
+
+/** How `promise` stands once pending callbacks have run: settled, or still pending. */
+async function peek<T>(promise: Promise<T>): Promise<["fulfilled", T] | ["rejected", unknown] | ["pending"]> {
+  let state: ["fulfilled", T] | ["rejected", unknown] | ["pending"] = ["pending"];
+  promise.then(
+    (value) => {
+      state = ["fulfilled", value];
+    },
+    (error: unknown) => {
+      state = ["rejected", error];
+    },
+  );
+  await tick();
+  return state;
+}
+
+/** An `AbortSignalLike` the test aborts by hand, counting the listeners it holds. */
+class HandSignal implements AbortSignalLike {
+  aborted = false;
+  readonly listeners = new Set<() => void>();
+  addEventListener(_type: "abort", listener: () => void): void {
+    this.listeners.add(listener);
+  }
+  removeEventListener(_type: "abort", listener: () => void): void {
+    this.listeners.delete(listener);
+  }
+  abort(): void {
+    this.aborted = true;
+    for (const listener of [...this.listeners]) listener();
+  }
 }
 
 describe("createFlow — Kotlin createFlow / Swift AnyPublisher.create", () => {
@@ -190,5 +221,86 @@ describe("createFlow — Kotlin createFlow / Swift AnyPublisher.create", () => {
     await consumed;
     expect(seen).toEqual(["ping", "ping"]);
     expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  describe("ending while a next() is pending", () => {
+    it("return() ends the flow at once: settles the pending next(), tears down once, drops the abort listener", async () => {
+      const { state, collector } = handDriven<number>();
+      const signal = new HandSignal();
+      const flow = createFlow(collector, { signal });
+      const pending = flow.next();
+      expect(signal.listeners.size).toBe(1);
+
+      expect(await peek(flow.return())).toEqual(["fulfilled", { done: true, value: undefined }]);
+      expect(await peek(pending)).toEqual(["fulfilled", { done: true, value: undefined }]);
+      expect(state.tornDown).toBe(1);
+      expect(signal.listeners.size).toBe(0);
+      expect(state.send!({ type: "value", value: 1 })).toBe(false);
+      expect(await flow.next()).toEqual({ done: true, value: undefined });
+      await flow.return();
+      expect(state.tornDown).toBe(1);
+    });
+
+    it("throw() ends the flow at once, tears down once and rejects with the given error", async () => {
+      const { state, collector } = handDriven<number>();
+      const flow = createFlow(collector);
+      const pending = flow.next();
+      const reason = new Error("consumer gave up");
+
+      expect(await peek(flow.throw(reason))).toEqual(["rejected", reason]);
+      expect(await peek(pending)).toEqual(["fulfilled", { done: true, value: undefined }]);
+      expect(state.tornDown).toBe(1);
+      expect(state.send!({ type: "complete" })).toBe(false);
+      expect(await flow.next()).toEqual({ done: true, value: undefined });
+    });
+
+    it("return() before the first next() never starts the producer", async () => {
+      const collector = vi.fn();
+      const flow = createFlow(collector);
+      expect(await flow.return()).toEqual({ done: true, value: undefined });
+      expect(await flow.next()).toEqual({ done: true, value: undefined });
+      expect(collector).not.toHaveBeenCalled();
+    });
+
+    it("settles overlapping next() calls in the order they were made", async () => {
+      const { state, collector } = handDriven<string>();
+      const flow = createFlow(collector);
+      const order: string[] = [];
+      const requests = [flow.next(), flow.next(), flow.next(), flow.next()].map((request, index) =>
+        request.then((result) => {
+          order.push(`${index}:${result.done ? "done" : result.value}`);
+          return result;
+        }),
+      );
+      state.send!({ type: "value", value: "a" });
+      await tick();
+      state.send!({ type: "value", value: "b" });
+      state.send!({ type: "value", value: "c" });
+      state.send!({ type: "complete" });
+      await Promise.all(requests);
+      expect(order).toEqual(["0:a", "1:b", "2:c", "3:done"]);
+    });
+
+    it("rejects only the first of several waiting next() calls when the producer fails", async () => {
+      const { state, collector } = handDriven<number>();
+      const flow = createFlow(collector);
+      const first = flow.next();
+      const second = flow.next();
+      const boom = new Error("boom");
+      state.send!({ type: "failure", error: boom });
+      expect(await peek(first)).toEqual(["rejected", boom]);
+      expect(await peek(second)).toEqual(["fulfilled", { done: true, value: undefined }]);
+      expect(state.tornDown).toBe(1);
+    });
+
+    it("discards buffered values on return()", async () => {
+      const flow = createFlow<number>((send) => {
+        send({ type: "value", value: 1 });
+        send({ type: "value", value: 2 });
+      });
+      expect(await flow.next()).toEqual({ done: false, value: 1 });
+      await flow.return();
+      expect(await flow.next()).toEqual({ done: true, value: undefined });
+    });
   });
 });
