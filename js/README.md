@@ -37,9 +37,10 @@ repository
 readable(Duration.weeks(20)); // "4 months"
 ```
 
-Timed data are async generators: nothing runs until you iterate, leaving the loop cancels
-the timer, and an `AbortSignal` stops one while it waits. Pass a `scheduler` (or use fake
-timers) to test them without waiting.
+Timed data are single-use async iterators: nothing runs until you iterate, and leaving the
+loop, calling `return()` or aborting an `AbortSignal` cancels the timer at once — even
+while a `next()` is waiting, which then settles with `{ done: true }`. Pass a `scheduler`
+(or use fake timers) to test them without waiting.
 
 ```ts
 import { countdown, dateFlow, secondsCounter } from "@zheref/bankai-core";
@@ -55,7 +56,9 @@ secondsCounter(90, { continuingFrom: 30 }); // 31, 32, … 120
 
 `createFlow` turns any callback producer into the same kind of stream. Values wait in a
 buffer (unbounded unless you pass `bufferSize`) until the loop asks for them, and the
-teardown you return runs once, whenever the flow ends:
+teardown you return runs once, whenever the flow ends — including a `return()` while a
+`next()` waits on a silent producer. A teardown that throws is re-thrown asynchronously
+(reported as uncaught), never into your producer or the abort, and the flow still ends:
 
 ```ts
 import { createFlow } from "@zheref/bankai-core";

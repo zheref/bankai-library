@@ -11,10 +11,10 @@ All notable changes to `@zheref/bankai-core`. Tags are `js/vX.Y.Z`.
   grouped lists, op stacks, time/date, collection and string helpers, bindings, and the
   `/udf` store (see PROVENANCE.md). Proposed first release: `js/v0.1.0`.
 - Timed data, ported from `TimedData.swift`: `secondsCounter`, `countdown` and
-  `dateFlow`, as cancellable async generators on an injectable `TimerScheduler`
-  (`systemScheduler` by default), each ending quietly on an `AbortSignal`.
+  `dateFlow`, as cancellable async iterators on an injectable `TimerScheduler`
+  (`systemScheduler` by default), each ending quietly on `return()` or an `AbortSignal`.
 - `createFlow`, ported from Kotlin's `createFlow` and Swift's `AnyPublisher.create`:
-  turns a callback producer into a lazy async generator, with a teardown that runs once
+  turns a callback producer into a lazy async iterator, with a teardown that runs once
   when the flow ends, an optional bounded buffer and an `AbortSignal`.
 - The package name is a placeholder until the maintainer rules on it; `"private": true`
   keeps `npm publish` from running under a provisional name.
@@ -23,6 +23,18 @@ All notable changes to `@zheref/bankai-core`. Tags are `js/vX.Y.Z`.
 
 - A `RepositoryFlow` body that throws synchronously (a non-async function) ends the flow
   with a `RepoSyncError` failure, as a rejected promise does.
+- `createFlow`, `secondsCounter`, `countdown` and `dateFlow` return a
+  `CancellableAsyncIterator<T>` (exported as a type), not an `AsyncGenerator`. It has
+  `next()`, `return()`, `throw()` and `[Symbol.asyncIterator]`, so `for await` and hand
+  driving work as with a generator, but `return()` and `throw()` end the stream at once
+  even while a `next()` is pending (a generator's would queue behind it): the pending
+  `next()` settles with `{ done: true }`, the teardown runs or the timer is cancelled,
+  and `throw(error)` then rejects with `error`. Overlapping `next()` calls settle in
+  order. Code that annotated these results as `AsyncGenerator` should use the new type.
+- A `createFlow` teardown that throws, and a collector that throws after it already
+  ended the flow, are re-thrown asynchronously (reported as uncaught), as a
+  `RepositoryFlow` handler that throws is; neither reaches the producer, the abort
+  dispatch or the consumer, and the flow ends as it would have.
 - Negative durations read as a sign before the absolute value: `digitalDuration(-65)` is
   `"-01:05"` and `readable(-65)` is `"-1 minute"`. A count that rounds to 0 carries no
   sign. The Swift original prints `-1:-5` here; PROVENANCE.md lists the difference.
