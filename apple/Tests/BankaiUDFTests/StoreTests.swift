@@ -2,7 +2,8 @@
 //  StoreTests.swift
 //  BankaiUDFTests
 //
-//  Ported from js/test/udf.test.ts, the behavioural spec of the TypeScript port.
+//  Ported from js/test/udf.test.ts, the behavioural spec of the TypeScript port, then
+//  extended for the Swift API: typed actions, what throws and what is permitted.
 //
 
 import Testing
@@ -13,135 +14,219 @@ private struct Counter: Equatable {
     var log: [String] = []
 }
 
-private enum CounterAction {
+private enum CounterAction: Equatable {
     case inc(by: Int)
     case reset
 }
 
-/// Handles the counter's own actions and logs the store's built-in ones.
+/// An untyped reducer: handles the counter's own actions and logs the built-in ones.
 private func counter(_ state: Counter, _ action: Any) -> Counter {
     var state = state
     switch action {
     case let builtIn as ActionTypes:
         state.log.append(builtIn.rawValue)
-    case CounterAction.inc(let by) as CounterAction:
-        state.count += by
-    case CounterAction.reset as CounterAction:
-        state.count = 0
+    case let action as CounterAction:
+        state = typedCounter(state, action)
     default:
         break
     }
     return state
 }
 
+/// A typed reducer: it only ever sees `CounterAction`.
+private func typedCounter(_ state: Counter, _ action: CounterAction) -> Counter {
+    var state = state
+    switch action {
+    case .inc(let by): state.count += by
+    case .reset: state.count = 0
+    }
+    return state
+}
+
 private struct Empty {}
+private struct Boom: Error, Equatable {}
+
+/// A protocol of actions that the built-in ones join, so a typed reducer receives them.
+private protocol AppAction {}
+extension ActionTypes: AppAction {}
+private struct Rename: AppAction { let name: String }
 
 // MARK: - createStore
 
 @Suite("createStore")
 struct CreateStoreTests {
 
-    @Test("dispatches INIT on creation and reduces actions")
+    @Test("an untyped store dispatches INIT on creation and reduces actions")
     func initAndReduce() throws {
-        let store = try createStore(counter, Counter())
-        #expect(try store.state.log == ["@@bankai/INIT"])
+        let store: AnyStore<Counter> = try createStore(counter, Counter())
+        #expect(store.state.log == ["@@bankai/INIT"])
         try store.dispatch(CounterAction.inc(by: 2))
-        #expect(try store.getState().count == 2)
+        #expect(store.getState().count == 2)
+    }
+
+    @Test("a typed store reduces its own actions and never shows the built-in ones to the reducer")
+    func typedStore() throws {
+        var seen: [CounterAction] = []
+        let store = try createStore({ (state: Counter, action: CounterAction) in
+            seen.append(action)
+            return typedCounter(state, action)
+        }, Counter())
+        try store.dispatch(.inc(by: 3))
+        try store.replaceReducer(typedCounter)
+        try store.dispatch(.reset)
+        #expect(store.state.count == 0)
+        #expect(seen == [.inc(by: 3)])
+    }
+
+    @Test("a typed reducer over a protocol also receives the built-in actions conforming to it")
+    func protocolTypedStore() throws {
+        let store = try createStore({ (names: [String], action: any AppAction) in
+            switch action {
+            case let builtIn as ActionTypes: return names + [builtIn.rawValue]
+            case let rename as Rename: return names + [rename.name]
+            default: return names
+            }
+        }, [String]())
+        try store.dispatch(Rename(name: "a"))
+        #expect(store.state == ["@@bankai/INIT", "a"])
     }
 
     @Test("notifies subscribers and stops after unsubscribing (twice is a no-op)")
     func subscribeAndUnsubscribe() throws {
-        let store = try createStore(counter, Counter())
+        let store = try createStore(typedCounter, Counter())
         var calls = 0
-        let unsubscribe = try store.subscribe { calls += 1 }
-        try store.dispatch(CounterAction.inc(by: 1))
-        try unsubscribe()
-        try unsubscribe()
-        try store.dispatch(CounterAction.inc(by: 1))
+        let unsubscribe = store.subscribe { calls += 1 }
+        try store.dispatch(.inc(by: 1))
+        unsubscribe()
+        unsubscribe()
+        try store.dispatch(.inc(by: 1))
         #expect(calls == 1)
     }
 
-    @Test("refuses getState from inside a reducer and thunks as actions")
-    func refusesGetStateAndThunks() throws {
-        var store: Store<Int>?
-        store = try createStore({ state, action in
-            if action as? String == "peek" { _ = try store?.getState() }
+    @Test("a state read from inside a reducer returns the state from before that reduce")
+    func readsStateFromReducer() throws {
+        var store: AnyStore<Int>?
+        var peeked: Int?
+        store = try createStore({ (state: Int, action: Any) in
+            if action as? String == "peek" { peeked = store?.state }
+            return state + 1
+        }, 0)
+        try store?.dispatch("peek")
+        #expect(peeked == 1)
+        #expect(store?.state == 2)
+    }
+
+    @Test("subscribing and unsubscribing from inside a reducer take effect from the next dispatch")
+    func subscriptionChangesFromReducer() throws {
+        var store: AnyStore<Int>?
+        var early = 0
+        var late = 0
+        var unsubscribeEarly: StoreSubscription?
+        store = try createStore({ (state: Int, action: Any) in
+            if action as? String == "swap" {
+                unsubscribeEarly?()
+                store?.subscribe { late += 1 }
+            }
             return state
         }, 0)
-        #expect(throws: StoreError.getStateWhileReducing) { try store?.dispatch("peek") }
-        let thunk = Thunk<Int> { _, _, _ in "never run" }
-        #expect(throws: StoreError.nonPlainAction) { try store?.dispatch(thunk) }
+        unsubscribeEarly = store?.subscribe { early += 1 }
+        try store?.dispatch("swap")
+        #expect((early, late) == (1, 0))
+        try store?.dispatch("tick")
+        #expect((early, late) == (1, 1))
     }
 
     @Test("refuses a dispatch from inside a reducer instead of losing state")
     func refusesDispatchFromReducer() throws {
-        var store: Store<Int>?
-        store = try createStore({ state, action in
+        var store: AnyStore<Int>?
+        store = try createStore({ (state: Int, action: Any) in
             if action as? String == "outer" { try store?.dispatch("inner") }
             return action as? String == "inner" ? state + 100 : state + 1
         }, 0)
-        let before = try #require(try store?.state)
+        let before = try #require(store?.state)
         #expect(throws: StoreError.dispatchWhileReducing) { try store?.dispatch("outer") }
-        #expect(try store?.state == before)
-    }
-
-    @Test("refuses subscribe and unsubscribe from inside a reducer")
-    func refusesSubscriptionChangesFromReducer() throws {
-        var store: Store<Int>?
-        var unsubscribe: StoreSubscription?
-        store = try createStore({ state, action in
-            switch action as? String {
-            case "subscribe": _ = try store?.subscribe {}
-            case "unsubscribe": try unsubscribe?()
-            default: break
-            }
-            return state
-        }, 0)
-        unsubscribe = try store?.subscribe {}
-        #expect(throws: StoreError.subscribeWhileReducing) { try store?.dispatch("subscribe") }
-        #expect(throws: StoreError.unsubscribeWhileReducing) { try store?.dispatch("unsubscribe") }
-    }
-
-    @Test("snapshots listeners: a listener added during a dispatch runs from the next one")
-    func snapshotsListeners() throws {
-        let store = try createStore(counter, Counter())
-        var late = 0
-        var subscribedLate = false
-        _ = try store.subscribe {
-            if !subscribedLate {
-                subscribedLate = true
-                _ = try? store.subscribe { late += 1 }
-            }
-        }
-        try store.dispatch(CounterAction.inc(by: 1))
-        #expect(late == 0)
-        try store.dispatch(CounterAction.inc(by: 1))
-        #expect(late == 1)
-    }
-
-    @Test("dispatches REPLACE when the reducer is replaced")
-    func replaceReducer() throws {
-        let store = try createStore(counter, Counter())
-        try store.replaceReducer(counter)
-        #expect(try store.state.log == ["@@bankai/INIT", "@@bankai/REPLACE"])
+        #expect(store?.state == before)
     }
 
     @Test("refuses replaceReducer from inside a reducer and keeps the old reducer")
     func refusesReplaceReducerFromReducer() throws {
-        var store: Store<Int>?
-        store = try createStore({ state, action in
+        var store: AnyStore<Int>?
+        store = try createStore({ (state: Int, action: Any) in
             if action as? String == "swap" { try store?.replaceReducer { _, _ in -1 } }
             return state + 1
         }, 0)
         #expect(throws: StoreError.dispatchWhileReducing) { try store?.dispatch("swap") }
         try store?.dispatch("tick")
-        #expect(try store?.state == 2)
+        #expect(store?.state == 2)
+    }
+
+    @Test("a reducer that throws leaves the state unchanged, notifies no one, and the next dispatch works")
+    func throwingReducer() throws {
+        let store = try createStore({ (state: Int, action: Int) in
+            if action < 0 { throw Boom() }
+            return state + action
+        }, 0)
+        var calls = 0
+        store.subscribe { calls += 1 }
+        try store.dispatch(2)
+        #expect(throws: Boom()) { try store.dispatch(-1) }
+        #expect(store.state == 2)
+        #expect(calls == 1)
+        try store.dispatch(3)
+        #expect(store.state == 5)
+        #expect(calls == 2)
+    }
+
+    @Test("snapshots listeners: a listener added during a dispatch runs from the next one")
+    func snapshotsListeners() throws {
+        let store = try createStore(typedCounter, Counter())
+        var late = 0
+        var subscribedLate = false
+        store.subscribe {
+            if !subscribedLate {
+                subscribedLate = true
+                store.subscribe { late += 1 }
+            }
+        }
+        try store.dispatch(.inc(by: 1))
+        #expect(late == 0)
+        try store.dispatch(.inc(by: 1))
+        #expect(late == 1)
+    }
+
+    @Test("dispatches REPLACE when the reducer is replaced")
+    func replaceReducer() throws {
+        let store: AnyStore<Counter> = try createStore(counter, Counter())
+        try store.replaceReducer(counter)
+        #expect(store.state.log == ["@@bankai/INIT", "@@bankai/REPLACE"])
     }
 
     @Test("dispatch returns the action it was given")
     func dispatchReturnsAction() throws {
-        let store = try createStore(counter, Counter())
+        let store: AnyStore<Counter> = try createStore(counter, Counter())
         #expect(try store.dispatch("anything") as? String == "anything")
+    }
+
+    @Test("a thunk without thunk middleware is refused as a non-plain action")
+    func refusesThunkWithoutMiddleware() throws {
+        let typed = try createStore(typedCounter, Counter())
+        #expect(throws: StoreError.nonPlainAction) {
+            try typed.dispatch(Thunk { _, _, _ in "never run" })
+        }
+        let untyped: AnyStore<Int> = try createStore({ state, _ in state }, 0)
+        #expect(throws: StoreError.nonPlainAction) {
+            try untyped.dispatch(Thunk<Int, Any> { _, _, _ in "never run" })
+        }
+    }
+
+    @Test("isPlainAction is false for thunks only")
+    func plainActions() {
+        #expect(isPlainAction(CounterAction.reset))
+        #expect(isPlainAction("a string"))
+        #expect(isPlainAction(ActionTypes.initialize))
+        #expect(isPlainAction({ (x: Int) in x }))
+        #expect(!isPlainAction(Thunk<Int, Any> { _, _, _ in () }))
+        #expect(!isPlainAction(Thunk<Counter, CounterAction> { _, _, _ in () }))
     }
 }
 
@@ -152,9 +237,12 @@ struct CombineAndComposeTests {
 
     @Test("runs reducers in sequence (BankaiUDF semantics)")
     func combinesInSequence() throws {
-        let double: Reducer<Int> = { state, _ in state * 2 }
-        let addOne: Reducer<Int> = { state, _ in state + 1 }
+        let double: AnyReducer<Int> = { state, _ in state * 2 }
+        let addOne: AnyReducer<Int> = { state, _ in state + 1 }
         #expect(try combineReducers(double, addOne)(3, Empty()) == 7)
+
+        let typed = combineReducers(typedCounter, typedCounter)
+        #expect(try typed(Counter(), .inc(by: 1)).count == 2)
     }
 
     @Test("composes right to left")
@@ -165,7 +253,7 @@ struct CombineAndComposeTests {
 
     @Test("typedReducer handles its own action type and passes the rest through")
     func typedReducerFilters() throws {
-        let reducer: Reducer<Int> = typedReducer { (state: Int, action: CounterAction) in
+        let reducer: AnyReducer<Int> = typedReducer { (state: Int, action: CounterAction) in
             if case .inc(let by) = action { return state + by }
             return 0
         }
@@ -179,53 +267,68 @@ struct CombineAndComposeTests {
 @Suite("applyMiddleware and thunks")
 struct MiddlewareTests {
 
-    @Test("runs middleware in order and lets thunks dispatch")
+    @Test("runs middleware in order and lets typed thunks dispatch actions and thunks")
     func middlewareAndThunks() throws {
         var seen: [String] = []
-        let logger = middleware { (_: Store<Counter>, next, action) in
-            if case .inc? = action as? CounterAction { seen.append("inc") }
+        let logger = middleware { (api: MiddlewareAPI<Counter>, next, action) in
+            if case .inc? = action as? CounterAction { seen.append("inc at \(try api.state.count)") }
             return try next(action)
         }
         let store = try createStore(
-            counter,
+            typedCounter,
             Counter(),
             applyMiddleware(createThunkMiddleware(extraArgument: "extra"), logger)
         )
         var extra: Any?
-        let thunk = Thunk<Counter> { dispatch, getState, argument in
-            extra = argument
-            _ = try dispatch(CounterAction.inc(by: try getState().count + 5))
-            return "done"
+        let addOne = Thunk<Counter, CounterAction> { dispatch, _, _ in
+            try dispatch(.inc(by: 1))
         }
-        #expect(try store.dispatch(thunk) as? String == "done")
+        let result = try store.dispatch(Thunk { dispatch, getState, argument in
+            extra = argument
+            try dispatch(.inc(by: try getState().count + 5))
+            try dispatch(addOne)
+            return "done"
+        })
+        #expect(result as? String == "done")
         #expect(extra as? String == "extra")
-        #expect(try store.state.count == 5)
-        #expect(seen == ["inc"])
+        #expect(store.state.count == 6)
+        #expect(seen == ["inc at 0", "inc at 5"])
     }
 
     @Test("refuses dispatch while middleware is being constructed")
     func refusesDispatchWhileConstructing() throws {
-        let constructing: Middleware<Int> = { store in
-            try store.dispatch("too early")
+        let constructing: Middleware<Int> = { api in
+            try api.dispatch("too early")
             return { next in next }
         }
         #expect(throws: StoreError.dispatchWhileConstructingMiddleware) {
-            try createStore({ state, _ in state }, 0, applyMiddleware(constructing))
+            try createStore({ (state: Int, _: Any) in state }, 0, applyMiddleware(constructing))
         }
     }
 
     @Test("a thunk for another state type is not run and reaches the store as a non-plain action")
     func mismatchedThunk() throws {
-        let store = try createStore({ (state: Int, _) in state }, 0, applyMiddleware(createThunkMiddleware()))
-        let foreign = Thunk<String> { _, _, _ in "never run" }
+        let store: AnyStore<Int> = try createStore({ state, _ in state }, 0, applyMiddleware(createThunkMiddleware()))
+        let foreign = Thunk<String, Any> { _, _, _ in "never run" }
         #expect(throws: StoreError.nonPlainAction) { try store.dispatch(foreign) }
+    }
+
+    @Test("an action of another type reaching a typed store is refused")
+    func unexpectedAction() throws {
+        let smuggler = middleware { (_: MiddlewareAPI<Counter>, next, action) in
+            try next(action as? CounterAction == .reset ? "not a counter action" : action)
+        }
+        let store = try createStore(typedCounter, Counter(), applyMiddleware(smuggler))
+        #expect(throws: StoreError.unexpectedAction) { try store.dispatch(.reset) }
+        try store.dispatch(.inc(by: 1))
+        #expect(store.state.count == 1)
     }
 
     @Test("a store with middleware does not keep itself alive")
     func noRetainCycle() throws {
-        weak var weakStore: Store<Int>?
+        weak var weakStore: AnyStore<Int>?
         do {
-            let store = try createStore(
+            let store: AnyStore<Int> = try createStore(
                 { state, _ in state + 1 },
                 0,
                 applyMiddleware(createThunkMiddleware(), middleware { _, next, action in try next(action) })
@@ -234,5 +337,79 @@ struct MiddlewareTests {
             weakStore = store
         }
         #expect(weakStore == nil)
+    }
+
+    @Test("the middleware API throws storeReleased once the store is gone")
+    func releasedStore() throws {
+        var api: MiddlewareAPI<Int>?
+        var thunkDispatch: ThunkDispatch<Int, Int>?
+        var thunkGetState: (() throws -> Int)?
+        let keeper: Middleware<Int> = { received in
+            api = received
+            return { next in next }
+        }
+        do {
+            let store = try createStore(
+                { (state: Int, action: Int) in state + action },
+                0,
+                applyMiddleware(createThunkMiddleware(), keeper)
+            )
+            try store.dispatch(Thunk { dispatch, getState, _ in
+                thunkDispatch = dispatch
+                thunkGetState = getState
+                return ()
+            })
+            try thunkDispatch?(2)
+            #expect(try api?.state == 2)
+            #expect(try thunkGetState?() == 2)
+        }
+        #expect(throws: StoreError.storeReleased) { try api?.dispatch(1) }
+        #expect(throws: StoreError.storeReleased) { try api?.getState() }
+        #expect(throws: StoreError.storeReleased) { try thunkDispatch?(1) }
+        #expect(throws: StoreError.storeReleased) { try thunkGetState?() }
+    }
+
+    @Test("a custom enhancer wraps dispatch, and composes with applyMiddleware either way")
+    func customEnhancer() throws {
+        var log: [String] = []
+        func logging(_ tag: String) -> StoreEnhancer<Counter, CounterAction> {
+            { create in
+                { reducer, preloadedState in
+                    let base = try create(reducer, preloadedState)
+                    return Store(base) { next in
+                        { action in
+                            log.append("\(tag) \(action is Thunk<Counter, CounterAction> ? "thunk" : "action")")
+                            return try next(action)
+                        }
+                    }
+                }
+            }
+        }
+        let addTwo = Thunk<Counter, CounterAction> { dispatch, _, _ in try dispatch(.inc(by: 2)) }
+
+        let plain = try createStore(typedCounter, Counter(), logging("plain"))
+        try plain.dispatch(.inc(by: 1))
+        #expect(plain.state.count == 1)
+        #expect(log == ["plain action"])
+
+        log = []
+        let outside = try createStore(
+            typedCounter,
+            Counter(),
+            compose(logging("outside"), applyMiddleware(createThunkMiddleware()))
+        )
+        try outside.dispatch(addTwo)
+        #expect(outside.state.count == 2)
+        #expect(log == ["outside thunk"])
+
+        log = []
+        let inside = try createStore(
+            typedCounter,
+            Counter(),
+            compose(applyMiddleware(createThunkMiddleware()), logging("inside"))
+        )
+        try inside.dispatch(addTwo)
+        #expect(inside.state.count == 2)
+        #expect(log == ["inside action"])
     }
 }

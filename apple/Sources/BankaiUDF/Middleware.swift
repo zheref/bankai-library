@@ -10,12 +10,12 @@
 
 /// Runs `reducers` in sequence, each receiving the state the previous one returned.
 /// This is BankaiUDF's semantics, not redux.js's keyed `combineReducers`.
-public func combineReducers<State>(_ reducers: Reducer<State>...) -> Reducer<State> {
+public func combineReducers<State, Action>(_ reducers: Reducer<State, Action>...) -> Reducer<State, Action> {
     combineReducers(reducers)
 }
 
 /// Runs `reducers` in sequence, each receiving the state the previous one returned.
-public func combineReducers<State>(_ reducers: [Reducer<State>]) -> Reducer<State> {
+public func combineReducers<State, Action>(_ reducers: [Reducer<State, Action>]) -> Reducer<State, Action> {
     { state, action in
         try reducers.reduce(state) { state, reducer in try reducer(state, action) }
     }
@@ -31,37 +31,88 @@ public func compose<T>(_ functions: [(T) -> T]) -> (T) -> T {
     { value in functions.reversed().reduce(value) { value, function in function(value) } }
 }
 
+/// What a ``Middleware`` gets instead of the store, as in Redux: the full dispatch chain
+/// and the state.
+///
+/// It does not keep the store alive. Once the store is released, both throw
+/// ``StoreError/storeReleased``; an async thunk that outlives its store sees that error.
+public struct MiddlewareAPI<State> {
+    private let dispatchAction: Dispatcher
+    private let readState: () throws -> State
+
+    init(dispatch: @escaping Dispatcher, getState: @escaping () throws -> State) {
+        self.dispatchAction = dispatch
+        self.readState = getState
+    }
+
+    /// Dispatches through the whole middleware chain, this middleware included.
+    /// - Throws: ``StoreError/dispatchWhileConstructingMiddleware`` while the chain is
+    ///   built, ``StoreError/storeReleased`` once the store is gone, and anything the
+    ///   chain or the reducer throws.
+    @discardableResult
+    public func dispatch(_ action: Any) throws -> Any {
+        try dispatchAction(action)
+    }
+
+    /// Reads the store's state.
+    /// - Throws: ``StoreError/storeReleased`` once the store is gone.
+    public func getState() throws -> State {
+        try readState()
+    }
+
+    /// The store's state: ``getState()``.
+    public var state: State {
+        get throws { try readState() }
+    }
+}
+
 /// A store enhancer that runs every dispatch through `middlewares`, first to last.
 ///
-/// Middleware receive a view of the store that does not retain it, so the chain does not
-/// keep the store alive; using that view after the store is released throws
-/// ``StoreError/storeReleased``. Middleware may not dispatch while the chain is built.
-public func applyMiddleware<State>(_ middlewares: Middleware<State>...) -> StoreEnhancer<State> {
+/// Middleware receive a ``MiddlewareAPI`` that does not retain the store, so the chain
+/// does not keep the store alive. Middleware may not dispatch while the chain is built.
+public func applyMiddleware<State, Action>(_ middlewares: Middleware<State>...) -> StoreEnhancer<State, Action> {
     applyMiddleware(middlewares)
 }
 
 /// A store enhancer that runs every dispatch through `middlewares`, first to last.
-public func applyMiddleware<State>(_ middlewares: [Middleware<State>]) -> StoreEnhancer<State> {
+public func applyMiddleware<State, Action>(_ middlewares: [Middleware<State>]) -> StoreEnhancer<State, Action> {
     { create in
         { reducer, preloadedState in
             let store = try create(reducer, preloadedState)
-            let originalDispatch = store.dispatcher
-            store.dispatcher = { _ in throw StoreError.dispatchWhileConstructingMiddleware }
-            let view = store.weaklyForwarding()
-            let chain = try middlewares.map { middleware in try middleware(view) }
-            store.dispatcher = chain.reversed().reduce(originalDispatch) { next, wrap in wrap(next) }
-            return store
+            let chain = DispatchChain()
+            let core = store.core
+            let api = MiddlewareAPI<State>(
+                dispatch: { [weak chain] action in
+                    guard let chain else { throw StoreError.storeReleased }
+                    return try chain.dispatch(action)
+                },
+                getState: { [weak core] in
+                    guard let core else { throw StoreError.storeReleased }
+                    return core.state
+                }
+            )
+            let wrappers = try middlewares.map { middleware in try middleware(api) }
+            return Store(store) { next in
+                chain.dispatch = compose(wrappers)(next)
+                return { [chain] action in try chain.dispatch(action) }
+            }
         }
     }
 }
 
-/// Builds a middleware from one function of `(store, next, action)`.
+/// The composed middleware chain. Only the store holds it strongly; the
+/// ``MiddlewareAPI`` holds it weakly, which is what breaks the cycle through the chain.
+private final class DispatchChain {
+    var dispatch: Dispatcher = { _ in throw StoreError.dispatchWhileConstructingMiddleware }
+}
+
+/// Builds a middleware from one function of `(api, next, action)`.
 public func middleware<State>(
-    _ handle: @escaping (_ store: Store<State>, _ next: @escaping Dispatcher, _ action: Any) throws -> Any
+    _ handle: @escaping (_ api: MiddlewareAPI<State>, _ next: @escaping Dispatcher, _ action: Any) throws -> Any
 ) -> Middleware<State> {
-    { store in
+    { api in
         { next in
-            { action in try handle(store, next, action) }
+            { action in try handle(api, next, action) }
         }
     }
 }

@@ -7,7 +7,10 @@
 //  js/src/udf/index.ts).
 //
 
-/// Holds a state tree. The only way to change it is ``dispatch(_:)``.
+/// Holds a state tree. The only way to change it is ``dispatch(_:)-(Action)``.
+///
+/// `Action` is the type the store's reducer handles. ``AnyStore`` is the untyped form,
+/// whose reducer receives any value, the built-in ``ActionTypes`` included.
 ///
 /// ## Concurrency
 ///
@@ -16,101 +19,98 @@
 /// actor of yours) and must only be used from there. The compiler enforces this in the
 /// Swift 6 language mode, because the store cannot cross an isolation boundary. Work
 /// that finishes elsewhere, such as a `Task` started by a thunk, has to hop back to the
-/// store's isolation before it dispatches.
+/// store's isolation before it dispatches: build the thunk in that isolation (for
+/// instance in a `@MainActor` function) and a `Task` it starts inherits it.
 ///
-/// Misuse (reading, subscribing or dispatching while a reducer runs) throws a
-/// ``StoreError`` instead of trapping.
-public final class Store<State> {
+/// ## What throws
+///
+/// Reading ``state``, ``subscribe(_:)`` and unsubscribing never throw and are permitted
+/// at any time. From inside a reducer, ``state`` returns the state from before that
+/// reduce, and a listener added or removed takes effect from the next dispatch. Only
+/// ``dispatch(_:)-(Action)`` and ``replaceReducer(_:)`` throw: a reducer or a middleware
+/// may throw, and they refuse to run from inside a reducer
+/// (``StoreError/dispatchWhileReducing``).
+public final class Store<State, Action> {
 
-    /// The dispatch function behind ``dispatch(_:)``. Store enhancers replace it to wrap
-    /// every dispatch, as `applyMiddleware(_:)` does.
-    public var dispatcher: Dispatcher
+    /// The state, listeners and reducer, shared with every store that wraps this one.
+    let core: StoreCore<State, Action>
 
-    private let readState: () throws -> State
-    private let addSubscriber: (@escaping StoreSubscriber) throws -> StoreSubscription
-    let swapReducer: (@escaping Reducer<State>) throws -> Void
+    /// The head of the dispatch chain behind ``dispatch(_:)-(Action)``. Fixed at
+    /// creation: an enhancer that wraps dispatch returns a new store
+    /// (``init(_:wrappingDispatch:)``) instead of mutating this one.
+    let dispatcher: Dispatcher
 
-    /// Creates a store from its four operations. ``createStore(_:_:_:)`` is the usual way
-    /// to get one; this initializer lets a custom enhancer decorate an existing store.
-    /// - Parameter replaceReducer: Swaps the reducer only, or throws without swapping
-    ///   (for instance while a reducer runs). ``replaceReducer(_:)`` then dispatches
-    ///   ``ActionTypes/replace`` through ``dispatcher``.
-    public init(
-        getState: @escaping () throws -> State,
-        dispatch: @escaping Dispatcher,
-        subscribe: @escaping (@escaping StoreSubscriber) throws -> StoreSubscription,
-        replaceReducer: @escaping (@escaping Reducer<State>) throws -> Void
+    init(core: StoreCore<State, Action>, dispatcher: @escaping Dispatcher) {
+        self.core = core
+        self.dispatcher = dispatcher
+    }
+
+    /// Creates a store that shares `base`'s state, listeners and reducer, and dispatches
+    /// through `wrap(next)`, where `next` is `base`'s dispatch. This is how a custom
+    /// ``StoreEnhancer`` decorates the store it creates; `applyMiddleware(_:)` is built
+    /// the same way.
+    public convenience init(
+        _ base: Store<State, Action>,
+        wrappingDispatch wrap: (_ next: @escaping Dispatcher) -> Dispatcher
     ) {
-        self.readState = getState
-        self.dispatcher = dispatch
-        self.addSubscriber = subscribe
-        self.swapReducer = replaceReducer
+        self.init(core: base.core, dispatcher: wrap(base.dispatcher))
     }
 
-    /// Reads the state tree.
-    /// - Throws: ``StoreError/getStateWhileReducing`` when called from a reducer.
-    public func getState() throws -> State {
-        try readState()
-    }
-
-    /// The current state: ``getState()``.
+    /// The current state. Never throws; from inside a reducer it is the state from
+    /// before that reduce.
     public var state: State {
-        get throws { try readState() }
+        core.state
     }
 
-    /// Dispatches an action through ``dispatcher``.
+    /// The current state: ``state``.
+    public func getState() -> State {
+        core.state
+    }
+
+    /// Dispatches an action through the middleware chain to the reducer.
     /// - Returns: The action for a bare store, or what the middleware chain returns.
-    /// - Throws: ``StoreError/dispatchWhileReducing`` when called from a reducer,
-    ///   ``StoreError/nonPlainAction`` for a ``Thunk`` no middleware handled, and anything
-    ///   the reducer or a middleware throws.
+    /// - Throws: ``StoreError/dispatchWhileReducing`` when called from a reducer, and
+    ///   anything the reducer or a middleware throws. A reducer that throws leaves the
+    ///   state unchanged and notifies no listener.
     @discardableResult
-    public func dispatch(_ action: Any) throws -> Any {
+    public func dispatch(_ action: Action) throws -> Any {
         try dispatcher(action)
+    }
+
+    /// Dispatches a ``Thunk``; the store needs ``createThunkMiddleware(extraArgument:)``.
+    /// - Returns: What the thunk's body returns.
+    /// - Throws: ``StoreError/nonPlainAction`` when no thunk middleware handled it, and
+    ///   anything the thunk throws.
+    @discardableResult
+    public func dispatch(_ thunk: Thunk<State, Action>) throws -> Any {
+        try dispatcher(thunk)
     }
 
     /// Adds a change listener, called after every dispatch.
     ///
-    /// Listeners are snapshotted at the start of each notification: subscribing or
-    /// unsubscribing from a listener takes effect from the next dispatch.
+    /// Listeners are snapshotted when a dispatch starts: subscribing or unsubscribing
+    /// during a dispatch (from a reducer, a middleware or another listener) takes effect
+    /// from the next one.
     /// - Returns: A function that removes the listener; calling it twice is a no-op.
-    /// - Throws: ``StoreError/subscribeWhileReducing`` when called from a reducer.
     @discardableResult
-    public func subscribe(_ listener: @escaping StoreSubscriber) throws -> StoreSubscription {
-        try addSubscriber(listener)
+    public func subscribe(_ listener: @escaping StoreSubscriber) -> StoreSubscription {
+        core.subscribe(listener)
     }
 
-    /// Replaces the reducer and dispatches ``ActionTypes/replace`` through ``dispatcher``.
+    /// Replaces the reducer and dispatches ``ActionTypes/replace`` through the
+    /// middleware chain.
     /// - Throws: ``StoreError/dispatchWhileReducing`` when called from a reducer, before
     ///   anything is swapped, and anything the reducer or a middleware throws for
     ///   ``ActionTypes/replace``.
-    public func replaceReducer(_ next: @escaping Reducer<State>) throws {
-        try swapReducer(next)
-        try dispatch(ActionTypes.replace)
-    }
-
-    /// A store that forwards to this one without retaining it. Middleware receive this
-    /// view, so a store does not keep itself alive through its own middleware chain.
-    func weaklyForwarding() -> Store<State> {
-        Store(
-            getState: { [weak self] in
-                guard let self else { throw StoreError.storeReleased }
-                return try self.getState()
-            },
-            dispatch: { [weak self] action in
-                guard let self else { throw StoreError.storeReleased }
-                return try self.dispatch(action)
-            },
-            subscribe: { [weak self] listener in
-                guard let self else { throw StoreError.storeReleased }
-                return try self.subscribe(listener)
-            },
-            replaceReducer: { [weak self] next in
-                guard let self else { throw StoreError.storeReleased }
-                try self.swapReducer(next)
-            }
-        )
+    public func replaceReducer(_ next: @escaping Reducer<State, Action>) throws {
+        try core.replaceReducer(next)
+        _ = try dispatcher(ActionTypes.replace)
     }
 }
+
+/// A store over untyped actions: its reducer receives any value, the built-in
+/// ``ActionTypes`` included, as the Kotlin `Store<State>` does.
+public typealias AnyStore<State> = Store<State, Any>
 
 /// A store is confined to the isolation domain that created it; see ``Store``.
 @available(*, unavailable)
@@ -124,11 +124,11 @@ extension Store: Sendable {}
 ///   - enhancer: An optional store enhancer, such as `applyMiddleware(_:)`.
 /// - Throws: Whatever the reducer throws for ``ActionTypes/initialize``, or what an
 ///   enhancer throws while it builds the store.
-public func createStore<State>(
-    _ reducer: @escaping Reducer<State>,
+public func createStore<State, Action>(
+    _ reducer: @escaping Reducer<State, Action>,
     _ preloadedState: State,
-    _ enhancer: StoreEnhancer<State>? = nil
-) throws -> Store<State> {
+    _ enhancer: StoreEnhancer<State, Action>? = nil
+) throws -> Store<State, Action> {
     if let enhancer {
         return try enhancer({ reducer, preloadedState in
             try createStore(reducer, preloadedState)
@@ -136,43 +136,32 @@ public func createStore<State>(
     }
 
     let core = StoreCore(reducer: reducer, state: preloadedState)
-    let store = Store(
-        getState: core.getState,
-        dispatch: core.dispatch,
-        subscribe: core.subscribe,
-        replaceReducer: core.replaceReducer
-    )
-    try store.dispatch(ActionTypes.initialize)
+    let store = Store(core: core, dispatcher: core.dispatch)
+    _ = try store.dispatcher(ActionTypes.initialize)
     return store
 }
 
 /// The mutable heart of a store created by ``createStore(_:_:_:)``.
-private final class StoreCore<State> {
-    private var reducer: Reducer<State>
-    private var state: State
+final class StoreCore<State, Action> {
+    private var reducer: Reducer<State, Action>
+    private(set) var state: State
     private var listeners: [(id: Int, listener: StoreSubscriber)] = []
     private var nextListenerID = 0
     private var isDispatching = false
 
-    init(reducer: @escaping Reducer<State>, state: State) {
+    init(reducer: @escaping Reducer<State, Action>, state: State) {
         self.reducer = reducer
         self.state = state
     }
 
     /// Swaps the reducer, unless a reducer is running: checked before swapping, so a
     /// refused call leaves the current reducer in place.
-    func replaceReducer(_ next: @escaping Reducer<State>) throws {
+    func replaceReducer(_ next: @escaping Reducer<State, Action>) throws {
         guard !isDispatching else { throw StoreError.dispatchWhileReducing }
         reducer = next
     }
 
-    func getState() throws -> State {
-        guard !isDispatching else { throw StoreError.getStateWhileReducing }
-        return state
-    }
-
-    func subscribe(_ listener: @escaping StoreSubscriber) throws -> StoreSubscription {
-        guard !isDispatching else { throw StoreError.subscribeWhileReducing }
+    func subscribe(_ listener: @escaping StoreSubscriber) -> StoreSubscription {
         let id = nextListenerID
         nextListenerID += 1
         listeners.append((id, listener))
@@ -180,26 +169,31 @@ private final class StoreCore<State> {
         var isSubscribed = true
         return { [weak self] in
             guard isSubscribed, let self else { return }
-            guard !self.isDispatching else { throw StoreError.unsubscribeWhileReducing }
             isSubscribed = false
             self.listeners.removeAll { $0.id == id }
         }
     }
 
+    /// The end of every dispatch chain.
     func dispatch(_ action: Any) throws -> Any {
         guard isPlainAction(action) else { throw StoreError.nonPlainAction }
         // The Kotlin seed left this guard commented out, which lets a reducer's nested
         // dispatch be silently overwritten by the outer reducer's result.
         guard !isDispatching else { throw StoreError.dispatchWhileReducing }
 
-        do {
+        // Arrays are values: this is the snapshot later (un)subscriptions cannot touch,
+        // taken before the reducer runs so its own (un)subscriptions wait for the next
+        // dispatch too.
+        let snapshot = listeners
+
+        if let action = action as? Action {
             isDispatching = true
             defer { isDispatching = false }
             state = try reducer(state, action)
+        } else if !(action is ActionTypes) {
+            throw StoreError.unexpectedAction
         }
 
-        // Arrays are values: this is the snapshot later (un)subscriptions cannot touch.
-        let snapshot = listeners
         for entry in snapshot { entry.listener() }
         return action
     }

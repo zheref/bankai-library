@@ -7,17 +7,21 @@
 //  js/src/udf/index.ts).
 //
 
-/// An action that runs code instead of describing a change: dispatched to a store that
-/// has ``createThunkMiddleware(extraArgument:)`` applied for the same `State`.
+/// An action that runs code instead of describing a change, dispatched with
+/// ``Store/dispatch(_:)-(Thunk<State,Action>)`` to a store that has
+/// ``createThunkMiddleware(extraArgument:)`` applied for the same `State`.
 ///
 /// Swift cannot tell a closure apart from any other value at run time, so a thunk is
-/// wrapped in this type rather than dispatched as a bare function.
-public struct Thunk<State> {
+/// wrapped in this type rather than dispatched as a bare function. The body runs inline,
+/// inside `dispatch`; for async work it starts a `Task` (see ``Store``'s concurrency
+/// notes).
+public struct Thunk<State, Action> {
 
-    /// The thunk's body: it receives the store's dispatch, its state reader and the
+    /// The thunk's body: it receives a typed dispatch, the store's state reader and the
     /// middleware's extra argument, and its result is what `dispatch` returns.
+    /// `getState` throws only ``StoreError/storeReleased``, once the store is gone.
     public typealias Body = (
-        _ dispatch: @escaping Dispatcher,
+        _ dispatch: ThunkDispatch<State, Action>,
         _ getState: @escaping () throws -> State,
         _ extraArgument: Any?
     ) throws -> Any
@@ -30,21 +34,62 @@ public struct Thunk<State> {
     }
 }
 
-extension Thunk: AsyncActionMarker {}
+/// The dispatch a ``Thunk`` receives: the store's whole middleware chain, typed to the
+/// store's actions and thunks. Call it like a function: `try dispatch(.loaded(items))`.
+public struct ThunkDispatch<State, Action> {
+    private let dispatcher: Dispatcher
+
+    init(_ dispatcher: @escaping Dispatcher) {
+        self.dispatcher = dispatcher
+    }
+
+    /// Dispatches an action.
+    /// - Throws: ``StoreError/storeReleased`` once the store is gone, and anything the
+    ///   chain or the reducer throws.
+    @discardableResult
+    public func callAsFunction(_ action: Action) throws -> Any {
+        try dispatcher(action)
+    }
+
+    /// Dispatches another thunk.
+    @discardableResult
+    public func callAsFunction(_ thunk: Thunk<State, Action>) throws -> Any {
+        try dispatcher(thunk)
+    }
+}
+
+/// A thunk whose state type is only known once it meets a middleware.
+protocol ThunkRunner: AsyncActionMarker {
+    /// Runs the thunk against `api` and returns its result, or returns `nil` without
+    /// running it when `api` is for another state type.
+    func run<S>(with api: MiddlewareAPI<S>, extraArgument: Any?) throws -> Any?
+}
+
+extension Thunk: ThunkRunner {
+    func run<S>(with api: MiddlewareAPI<S>, extraArgument: Any?) throws -> Any? {
+        guard let api = api as? MiddlewareAPI<State> else { return nil }
+        return .some(try body(ThunkDispatch(api.dispatch), api.getState, extraArgument))
+    }
+}
 
 /// A ``Middleware`` that handles ``Thunk``s.
 public typealias ThunkMiddleware<State> = Middleware<State>
 
 /// Middleware that runs dispatched ``Thunk``s of `State` and passes everything else on.
+/// A thunk for another state type is not run: it reaches the store, which throws
+/// ``StoreError/nonPlainAction``.
 ///
 /// - Parameter extraArgument: Handed to every thunk as its third argument, typically a
 ///   dependency container.
 public func createThunkMiddleware<State>(extraArgument: Any? = nil) -> ThunkMiddleware<State> {
-    { store in
+    { api in
         { next in
             { action in
-                guard let thunk = action as? Thunk<State> else { return try next(action) }
-                return try thunk.body(store.dispatch, store.getState, extraArgument)
+                if let thunk = action as? any ThunkRunner,
+                   let result = try thunk.run(with: api, extraArgument: extraArgument) {
+                    return result
+                }
+                return try next(action)
             }
         }
     }
