@@ -106,6 +106,11 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   states. Here it is a data class (`message`, `recoverable`) compared by value, with
   `OpError.from(throwable)` to build one from a caught throwable's message and
   `toException()` returning an `OpException` that carries it, for code that throws.
+- **`ListGroup` equality is structural.** Swift and TypeScript compare two groups by
+  `key` and `elements` only. A data class that did the same would make a `StateFlow`
+  conflate a change to `title` or `isTrimmed` alone, so it would never be delivered.
+  Here `equals` and `hashCode` cover every property, and the key-plus-elements
+  comparison is `hasSameContentAs`.
 - **`Printable` is optional for `ListGroup` keys.** Kotlin can't make `String` conform to an
   interface, so a `ListGroup` accepts any key and names the group with
   `printableDescription` when the key is `Printable`, `toString()` otherwise.

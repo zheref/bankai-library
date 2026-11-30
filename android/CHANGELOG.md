@@ -15,8 +15,8 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
   - Feature flags: `FeatureFlag`, `FeatureFlagState`, `FeatureFlagAssignment`,
     `FeatureFlagService`, `InMemoryFeatureFlagService`.
   - `OpStack`, `Op`, `OpStatus`, `OpError` (a plain value, not a `Throwable`, with
-    `OpError.from(throwable)` and `toException()` → `OpException`); `ListGroup` and
-    `Printable`.
+    `OpError.from(throwable)` and `toException()` → `OpException`); `ListGroup` (structurally equal, with
+    `hasSameContentAs` for the key-and-elements comparison) and `Printable`.
   - `Instant.startOfDay`, `businessStartOfDay`, `Instant.todayAt`, `isWithinLast`,
     `isWithinNext`, `oneDayOut`, `hoursUponDay`, `minutesUponDay`, `digitalTime`;
     `Duration.readable`, `digitalDuration` (a negative duration reads as one `-` before

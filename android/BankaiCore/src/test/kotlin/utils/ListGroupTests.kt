@@ -2,6 +2,7 @@ package utils
 
 import io.zheref.bankai.core.utils.ListGroup
 import io.zheref.bankai.core.utils.Printable
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -64,13 +65,34 @@ class ListGroupTests {
     }
 
     @Test
-    fun testEqualityComparesKeyAndElementsOnly() {
+    fun testEqualityIsStructuralOverEveryProperty() {
         val group = ListGroup("today", listOf("b", "c"), isTrimmed = true, title = "Today")
 
-        assertEquals(ListGroup("today", listOf("b", "c")), group)
-        assertEquals(ListGroup("today", listOf("b", "c")).hashCode(), group.hashCode())
-        assertNotEquals(ListGroup("tomorrow", listOf("b", "c")), group)
-        assertNotEquals(ListGroup("today", listOf("c", "b")), group)
+        assertEquals(ListGroup("today", listOf("b", "c"), isTrimmed = true, title = "Today"), group)
+        assertEquals(ListGroup("today", listOf("b", "c"), isTrimmed = true, title = "Today").hashCode(), group.hashCode())
+        assertNotEquals(group.copy(title = "Now"), group)
+        assertNotEquals(group.copy(isTrimmed = false), group)
+        assertNotEquals(ListGroup("tomorrow", listOf("b", "c"), isTrimmed = true, title = "Today"), group)
+    }
+
+    // The Swift and TypeScript groups compare key and elements only; that comparison is
+    // kept under its own name.
+    @Test
+    fun testHasSameContentAsComparesKeyAndElementsOnly() {
+        val group = ListGroup("today", listOf("b", "c"), isTrimmed = true, title = "Today")
+
+        assertTrue(group.hasSameContentAs(ListGroup("today", listOf("b", "c"))))
+        assertFalse(group.hasSameContentAs(ListGroup("tomorrow", listOf("b", "c"))))
+        assertFalse(group.hasSameContentAs(ListGroup("today", listOf("c", "b"))))
+    }
+
+    @Test
+    fun testAStateFlowDeliversATitleOnlyChange() {
+        val state = MutableStateFlow(ListGroup("today", listOf("a"), title = "Today"))
+
+        state.value = state.value.copy(title = "Now")
+
+        assertEquals("Now", state.value.title)
     }
 
 }

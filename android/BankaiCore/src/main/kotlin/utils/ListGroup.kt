@@ -3,8 +3,10 @@ package io.zheref.bankai.core.utils
 /**
  * An immutable, keyed group of elements, e.g. one section of a sectioned list.
  *
- * Two groups are equal when their [key]s and [elements] are equal; [title] and
- * [isTrimmed] are not compared, as in the Swift original.
+ * Equality is structural over every property, as for any data class, so a `StateFlow`
+ * holding a group delivers a change to [title] or [isTrimmed] alone. The Swift and
+ * TypeScript groups compare only [key] and [elements]; that comparison is
+ * [hasSameContentAs].
  *
  * @property key The key that identifies this group uniquely. A [Printable] key names
  * the group with its [Printable.printableDescription]; any other key with `toString()`.
@@ -55,8 +57,10 @@ public data class ListGroup<Key : Any, Element>(
     public fun replacing(index: Int, element: Element): ListGroup<Key, Element> =
         copy(elements = elements.toMutableList().apply { set(index, element) })
 
-    override fun equals(other: Any?): Boolean =
-        other is ListGroup<*, *> && key == other.key && elements == other.elements
-
-    override fun hashCode(): Int = 31 * key.hashCode() + elements.hashCode()
+    /**
+     * Whether [other] has the same [key] and [elements], whatever its [title] and
+     * [isTrimmed]: the equality of the Swift and TypeScript groups.
+     */
+    public fun hasSameContentAs(other: ListGroup<*, *>): Boolean =
+        key == other.key && elements == other.elements
 }
