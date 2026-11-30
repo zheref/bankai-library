@@ -26,7 +26,7 @@ Add the repository the release was published to (see *Publishing* below).
 
 ### Moving off the `bankai/` submodule
 
-KroAndroid-style consumers today `includeBuild("bankai/BankaiCore")` and
+Submodule consumers today `includeBuild("bankai/BankaiCore")` and
 `includeBuild("bankai/BankaiUDF")`. The coordinates are unchanged, so moving over takes
 three steps: delete the two `includeBuild` lines and the submodule, add the published
 repository, and declare the two dependencies at the released version.

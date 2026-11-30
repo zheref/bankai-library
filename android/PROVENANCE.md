@@ -9,7 +9,7 @@ Seeded on 2026-11-22 for [zheref/hatsu#618](https://github.com/zheref/hatsu/issu
 
 zheref/BankaiAndroid is the flattened, Android-only extraction of the polyglot
 [zheref/Bankai](https://github.com/zheref/Bankai) monorepo (`Kotlin/BankaiCore`,
-`Kotlin/BankaiUDF`), and it's what KroAndroid consumes today as the `bankai/` git
+`Kotlin/BankaiUDF`), and it's what the maintained Android consumer uses today as its `bankai/` git
 submodule. That makes it the seed. The monorepo's other Kotlin modules (`BankaiReactive`
 and the Compose `BankaiAndroid` library with its sample app) were not part of this
 package's scope and stay in zheref/Bankai.
@@ -28,9 +28,9 @@ package's scope and stay in zheref/Bankai.
   declares it.
 - **Gradle wrapper regenerated, not copied.** The seed's `gradle-wrapper.jar` didn't match
   the published checksum for its declared Gradle 8.4, so it was dropped. The wrapper was
-  regenerated with Gradle 9.5.1 (the version KroAndroid builds with) from the official
+  regenerated with Gradle 9.5.1 (the version the maintained Android consumer builds with) from the official
   distribution, sha256-verified. `distributionSha256Sum` pins it, and CI validates the jar.
-- The foojay toolchain resolver moved from 0.5.0 to 1.0.0 (KroAndroid's version), since
+- The foojay toolchain resolver moved from 0.5.0 to 1.0.0 (that consumer's version), since
   0.5.0 predates Gradle 9.
 - Unchanged: Kotlin 2.3.20, `jvmToolchain(17)`, kotlinx-datetime 0.7.1,
   kotlinx-coroutines 1.6.4, and the `-opt-in=kotlin.time.ExperimentalTime` flag on
