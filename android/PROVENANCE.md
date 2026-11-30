@@ -131,10 +131,10 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   abbreviates minutes and seconds as `min`/`sec`, and uses 30/365-day bucket edges, so it
   never reads "0 months" or "0 years". A negative duration reads as one `-` before the
   reading of its absolute value, and only when the count is above 0 (`readable()` →
-  "-1 minute", `digitalDuration()` → "-01:05"), where a sign on every field ("-1:-5") used
-  to leak through. In the repository, `onlyLocally` skips the remotes,
-  a repository without remotes completes, a failed retrieve or pull stops the fetch,
-  `save` honours `attemptPush`, and the local source's list is never mutated.
+  "-1 minute", `digitalDuration()` → "-01:05"), never a sign on every field ("-1:-5").
+  In the repository, `onlyLocally` skips the remotes, a repository without remotes
+  completes, a failed retrieve or pull stops the fetch, `save` honours `attemptPush`, and
+  the local source's list is never mutated.
 - **`RepositoryFlow` runs on coroutines, and `snapshots()` is genuinely cold.** Combine's
   `republish()` becomes `snapshots()`, a cold `Flow` that throws `RepoSyncError`. Every
   collection runs the body afresh and independently, with its own receiver, so `retry`,
@@ -148,14 +148,15 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   `Job` completes (a job cancelled before it collects counts as completed). The body runs
   in the collector's scope and is cancelled when the collector stops or the run
   completes, where Swift and TypeScript let it run on; the collector waits for it, so a
-  body must cooperate with cancellation.
-  Cancellation is never wrapped as a `RepoSyncError`; any other exception escaping the
-  body (a timeout included) fails the flow. `Repository` decides by the caller's state,
-  not the throwable's type: anything a source throws while the fetch or save is still
-  active (an `Error` such as `NotImplementedError`, or the source's own `withTimeout`) is
-  wrapped as that step's `RepoSyncError` (`FailedPulling` for a remote that times out),
-  and only a cancelled fetch or save lets it propagate. The `SnapshotReceiver` is handed to the body
+  body must cooperate with cancellation. The `SnapshotReceiver` is handed to the body
   only: `RepositoryFlow` doesn't implement it, as the Swift and TypeScript ones do.
+- **Cancellation is never a `RepoSyncError`.** In `RepositoryFlow`, the collector's own
+  cancellation is never wrapped; any other exception escaping the body (a timeout
+  included) fails the run. `Repository` decides by the caller's state, not the
+  throwable's type: anything a source throws while the fetch or save is still active (an
+  `Error` such as `NotImplementedError`, or the source's own `withTimeout`) is wrapped as
+  that step's `RepoSyncError` (`FailedPulling` for a remote that times out), and only a
+  cancelled fetch or save lets it propagate.
 - **`DataSource.prepare()` suspends** (and so does `Repository.prepare()`), where Swift's
   and TypeScript's are synchronous: it exists to open databases and files, which a
   coroutine caller should be able to move off its thread without blocking it.
