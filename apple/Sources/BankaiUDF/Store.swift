@@ -88,9 +88,15 @@ public final class Store<State, Action> {
 
     /// Adds a change listener, called after every dispatch.
     ///
-    /// Listeners are snapshotted when a dispatch starts: subscribing or unsubscribing
-    /// during a dispatch (from a reducer, a middleware or another listener) takes effect
-    /// from the next one.
+    /// Listeners are snapshotted when the action reaches the reducer, at the end of the
+    /// middleware chain, and a dispatch notifies exactly that snapshot:
+    /// - A listener added or removed from a reducer or from a listener takes effect
+    ///   from the next dispatch.
+    /// - A middleware that adds or removes a listener before it calls `next(action)`, or
+    ///   a thunk before it dispatches, changes who that same action notifies.
+    /// - A dispatch made from a listener is a new dispatch, with its own snapshot taken
+    ///   then. The outer dispatch goes on to call the rest of its own snapshot,
+    ///   including a listener removed in the meantime.
     /// - Returns: A function that removes the listener; calling it twice is a no-op.
     @discardableResult
     public func subscribe(_ listener: @escaping StoreSubscriber) -> StoreSubscription {
@@ -181,9 +187,10 @@ final class StoreCore<State, Action> {
         // dispatch be silently overwritten by the outer reducer's result.
         guard !isDispatching else { throw StoreError.dispatchWhileReducing }
 
-        // Arrays are values: this is the snapshot later (un)subscriptions cannot touch,
-        // taken before the reducer runs so its own (un)subscriptions wait for the next
-        // dispatch too.
+        // Arrays are values: this is the snapshot later (un)subscriptions cannot touch.
+        // It is taken here, at the end of the middleware chain and before the reducer
+        // runs: a middleware's (un)subscriptions before `next` count for this action,
+        // the reducer's and the listeners' wait for the next dispatch.
         let snapshot = listeners
 
         if let action = action as? Action {

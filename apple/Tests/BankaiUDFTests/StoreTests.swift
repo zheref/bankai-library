@@ -194,6 +194,28 @@ struct CreateStoreTests {
         #expect(late == 1)
     }
 
+    @Test("a listener's own dispatch takes a fresh snapshot; the outer dispatch finishes its own")
+    func nestedDispatchFromListener() throws {
+        // Counts dispatches; INIT already made it 1.
+        let store: AnyStore<Int> = try createStore({ state, _ in state + 1 }, 0)
+        var log: [String] = []
+        var unsubscribeB: StoreSubscription?
+        var nested = false
+        store.subscribe {
+            log.append("A\(store.state)")
+            guard !nested else { return }
+            nested = true
+            unsubscribeB?()
+            store.subscribe { log.append("C\(store.state)") }
+            try? store.dispatch("inner")
+        }
+        unsubscribeB = store.subscribe { log.append("B\(store.state)") }
+        try store.dispatch("outer")
+        // The inner dispatch sees A and the new C, not the removed B; the outer one then
+        // still calls B, which was in its snapshot, and not C, which was not.
+        #expect(log == ["A2", "A3", "C3", "B3"])
+    }
+
     @Test("dispatches REPLACE when the reducer is replaced")
     func replaceReducer() throws {
         let store: AnyStore<Counter> = try createStore(counter, Counter())
@@ -293,6 +315,29 @@ struct MiddlewareTests {
         #expect(extra as? String == "extra")
         #expect(store.state.count == 6)
         #expect(seen == ["inc at 0", "inc at 5"])
+    }
+
+    @Test("a middleware that (un)subscribes before next changes who that same action notifies")
+    func middlewareSubscribesBeforeNext() throws {
+        var early = 0
+        var late = 0
+        var store: Store<Counter, CounterAction>?
+        var unsubscribeEarly: StoreSubscription?
+        var swapped = false
+        let swapper = middleware { (_: MiddlewareAPI<Counter>, next, action) in
+            if !swapped, action as? CounterAction == .reset {
+                swapped = true
+                unsubscribeEarly?()
+                store?.subscribe { late += 1 }
+            }
+            return try next(action)
+        }
+        store = try createStore(typedCounter, Counter(), applyMiddleware(swapper))
+        unsubscribeEarly = store?.subscribe { early += 1 }
+        try store?.dispatch(.inc(by: 1))
+        #expect((early, late) == (1, 0))
+        try store?.dispatch(.reset)
+        #expect((early, late) == (1, 1))
     }
 
     @Test("refuses dispatch while middleware is being constructed")

@@ -16,10 +16,12 @@ semantic versions.
   `applyMiddleware`, `middleware` with a `MiddlewareAPI`, `combineReducers` (in sequence),
   `compose`, `typedReducer`, `createThunkMiddleware` and `Thunk<State, Action>` with a
   typed `ThunkDispatch`, and `Store(_:wrappingDispatch:)` for custom enhancers. Reading
-  state and (un)subscribing never throw and are allowed at any time; `dispatch` and
-  `replaceReducer` throw `StoreError` for misuse and refuse to run from a reducer. The
-  store is not `Sendable`, and the module compiles in the Swift 6 language mode. The
-  deliberate differences from Kotlin and TypeScript are listed in PROVENANCE.md.
+  state and (un)subscribing never throw and are allowed at any time (listeners are
+  snapshotted when an action reaches the reducer, at the end of the middleware chain);
+  `dispatch` and `replaceReducer` throw `StoreError` for misuse and refuse to run from a
+  reducer. The store is not `Sendable`, and the module compiles in the Swift 6 language
+  mode. The deliberate differences from Kotlin and TypeScript are listed in
+  PROVENANCE.md.
 - `BankaiCore` parity helpers that the Kotlin and TypeScript packages already had:
   `String.camelCase()`, `String.random(length:)` (with a `using:` generator overload),
   `listMixing(_:...)`, `Array.plusElements(of:)` and `ZBinding` (`init(get:set:)`,

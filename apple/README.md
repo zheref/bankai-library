@@ -97,10 +97,15 @@ store of its `State`.
 ### What throws, and what is always permitted
 
 - **Never throws, allowed at any time:** reading `state` / `getState()`, `subscribe` and
-  unsubscribing. From inside a reducer, `state` is the state from before that reduce, and
-  a listener added or removed takes effect from the next dispatch (listeners are
-  snapshotted when a dispatch starts). The Kotlin and TypeScript stores throw for these
-  instead; reading the state in a SwiftUI `body` shouldn't need a `try`.
+  unsubscribing. From inside a reducer, `state` is the state from before that reduce.
+  Listeners are snapshotted when the action reaches the reducer, at the end of the
+  middleware chain: a listener added or removed from a reducer or from another listener
+  takes effect from the next dispatch, while one a middleware adds or removes before it
+  calls `next` already counts for that action. A listener that dispatches starts a new
+  dispatch with its own snapshot, and the outer dispatch still calls every listener in
+  its snapshot, even one removed meanwhile. The Kotlin and TypeScript stores throw for
+  (un)subscribing and reading the state during a reduce; reading the state in a SwiftUI
+  `body` shouldn't need a `try`.
 - **Throws:** `dispatch` and `replaceReducer`. A reducer or a middleware may throw; a
   reducer that throws leaves the state unchanged and notifies no listener. Calling either
   from inside a reducer throws `StoreError.dispatchWhileReducing` and changes nothing. A
