@@ -47,7 +47,9 @@ extension AnyPublisher {
     /// The collector starts once the subscriber is attached, and may call `send`
     /// synchronously or later, from any thread. Values are buffered and released strictly
     /// by the subscriber's demand, in order; a completion or failure is delivered after
-    /// the values sent before it, and anything sent after it is dropped. The
+    /// the values sent before it, and anything sent after it is dropped. The buffer is
+    /// unbounded: a collector that outpaces demand grows memory until the subscriber
+    /// requests more or cancels. The
     /// `AnyCancellable` the collector returns is cancelled exactly once: when the
     /// subscription is cancelled or once the completion has been delivered. After a
     /// cancel, nothing more reaches the subscriber.
@@ -99,7 +101,7 @@ private final class CollectorSubscription<Downstream: Subscriber>: Subscription,
     private let lock = NSLock()
     private var downstream: Downstream?
     private var demand: Subscribers.Demand = .none
-    private var buffer: [Downstream.Input] = []
+    private var buffer = FIFOBuffer<Downstream.Input>()
     private var completion: Subscribers.Completion<Downstream.Failure>?
     private var isDelivering = false
     private var hasStarted = false
@@ -183,8 +185,7 @@ private final class CollectorSubscription<Downstream: Subscriber>: Subscription,
         }
         isDelivering = true
         while let downstream {
-            if !buffer.isEmpty, demand > .none {
-                let value = buffer.removeFirst()
+            if demand > .none, let value = buffer.popFirst() {
                 demand -= 1
                 lock.unlock()
                 let more = downstream.receive(value)
@@ -206,6 +207,42 @@ private final class CollectorSubscription<Downstream: Subscriber>: Subscription,
         }
         isDelivering = false
         lock.unlock()
+    }
+}
+
+/// A first-in, first-out queue with O(1) amortised `append` and `popFirst`.
+///
+/// A popped slot is cleared at once, so a delivered value is not retained; the consumed
+/// prefix is compacted away once it is at least half the storage. Not thread-safe:
+/// ``CollectorSubscription`` guards it with its lock.
+private struct FIFOBuffer<Element> {
+    private var storage: [Element?] = []
+    private var head = 0
+
+    var isEmpty: Bool { head == storage.count }
+
+    mutating func append(_ element: Element) {
+        storage.append(element)
+    }
+
+    mutating func popFirst() -> Element? {
+        guard head < storage.count else { return nil }
+        let element = storage[head]
+        storage[head] = nil
+        head += 1
+        if head == storage.count {
+            storage.removeAll(keepingCapacity: storage.count <= 1024)
+            head = 0
+        } else if head >= 1024, head * 2 >= storage.count {
+            storage.removeFirst(head)
+            head = 0
+        }
+        return element
+    }
+
+    mutating func removeAll() {
+        storage.removeAll()
+        head = 0
     }
 }
 

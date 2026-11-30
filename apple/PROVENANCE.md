@@ -58,7 +58,8 @@ later. Now:
 - each subscriber gets its own subscription and its own run of the collector, started
   once it is attached;
 - values are buffered and released strictly by demand, in order, and a completion or
-  failure follows the values sent before it;
+  failure follows the values sent before it. The buffer is unbounded: a collector that
+  outpaces demand grows memory until the subscriber requests more or cancels;
 - `send` is `@escaping`, so a collector can send later and from any thread (closure
   collectors compile unchanged; a collector passed as a function reference needs its
   parameter marked `@escaping`);

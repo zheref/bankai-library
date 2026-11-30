@@ -34,7 +34,8 @@ semantic versions.
   collector now runs once per subscriber, after that subscriber is attached, and a
   downstream that cancels early still cancels it.
 - `AnyPublisher.create` now honours demand. Values beyond the subscriber's current demand
-  used to be dropped; they are now buffered and released in order as demand arrives, a
+  used to be dropped; they are now buffered and released in order as demand arrives
+  (the buffer is unbounded: a collector that outpaces demand grows memory), a
   completion or failure follows the values sent before it, nothing is delivered after a
   cancel, and the collector's `AnyCancellable` is cancelled exactly once, on cancel or
   after the completion. The collector's `send` parameter is now `@escaping`, so a

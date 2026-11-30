@@ -193,6 +193,27 @@ struct TimedDataTests {
         #expect(handlerCalls == 1)
     }
 
+    @Test("a large buffered burst drains in order, across partial demand and later sends")
+    func createDrainsLargeBurstInOrder() {
+        var send: ((ZEvent<Int, Never>) -> Void)?
+        let publisher: AnyPublisher<Int, Never> = .create { emit in
+            send = emit
+            return AnyCancellable {}
+        }
+        let recorder = DemandRecorder<Int, Never>(initialDemand: .none)
+        publisher.subscribe(recorder)
+        for n in 0..<50_000 { send?(.value(n)) }
+        #expect(recorder.events.isEmpty)
+        recorder.request(.max(30_000))
+        #expect(recorder.events == (0..<30_000).map { .value($0) })
+        for n in 50_000..<100_000 { send?(.value(n)) }
+        send?(.complete)
+        recorder.request(.max(1))
+        #expect(recorder.events.count == 30_001)
+        recorder.request(.unlimited)
+        #expect(recorder.events == (0..<100_000).map { .value($0) } + [.finished])
+    }
+
     @Test("an asynchronous collector is released by demand from another thread")
     func createHonoursDemandAcrossThreads() async {
         let sent = DispatchSemaphore(value: 0)
