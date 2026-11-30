@@ -127,9 +127,11 @@ public fun <State> createStore(
         ensureCanMutateNextListeners()
         nextListeners.add(listener)
 
-        return {
+        return unsubscribe@{
+            // A second call is a no-op: it must not remove another registration of the
+            // same listener, nor reach removeAt(-1).
             if (!isSubscribed) {
-                Unit
+                return@unsubscribe
             }
 
             check(!isDispatching) {
