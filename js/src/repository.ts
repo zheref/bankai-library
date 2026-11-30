@@ -7,6 +7,8 @@
  * version of each item, and delivers every snapshot through a `RepositoryFlow`.
  */
 
+import { host } from "./runtime.js";
+
 /** What a fetch can be narrowed by. `onlyLocally` skips the remotes. */
 export interface Filter {
   onlyLocally: boolean;
@@ -222,7 +224,7 @@ export class RepositoryFlow<T> implements SnapshotReceiver<T> {
   private start(): void {
     // Deliver asynchronously so handlers registered right after run() still see
     // every event, as the Combine original does.
-    queueMicrotask(() => {
+    host.queueMicrotask(() => {
       // Wrapping the call in a promise executor routes a body that throws synchronously
       // (a non-async function) through the same failure path as a rejected promise.
       new Promise<void>((resolve) => resolve(this.body(this))).then(
@@ -254,7 +256,7 @@ export class RepositoryFlow<T> implements SnapshotReceiver<T> {
       } catch (error) {
         // A consumer's handler threw: surface it as an uncaught error rather than
         // letting the body's error handling report it as a repository failure.
-        queueMicrotask(() => {
+        host.queueMicrotask(() => {
           throw error;
         });
       }
