@@ -17,3 +17,21 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
   the seed).
 - `kotlinx-datetime` (BankaiCore) and `kotlinx-coroutines-core` (BankaiUDF) are now `api`
   (POM `compile` scope), because their types are part of the public API.
+- Remote publishing is opt-in: the `GitHubPackages` repository is registered only with
+  `-PpublishRemote=true` as well as `GITHUB_ACTOR` and `GITHUB_TOKEN`, so credentials in
+  the environment no longer make `./gradlew publish` live. `publishToMavenLocal` is
+  unchanged.
+- Every published jar (binary, sources, javadoc) now carries the repository `LICENSE` and
+  `NOTICE.md` in `META-INF/`.
+- The deprecated `ReducerForActionType` alias's quick fix now imports this package's
+  `TypedReducer` instead of the upstream `org.reduxkotlin` one.
+
+### Fixed
+
+- `ZSubjectOf<T>.send(value)` (BankaiUDF) now emits the value. It was `= this::emit`,
+  which returned a function reference and emitted nothing; it is now a `suspend` function.
+- `Instant.endOfDay(timeZone)` (BankaiCore) converts 23:59:59 back to an instant in the
+  given `timeZone`, not the system default.
+- Calling a store's unsubscribe function a second time is a no-op. It used to throw
+  `IndexOutOfBoundsException` (`removeAt(-1)`), or remove another registration of the
+  same listener; this applied to every store variant.

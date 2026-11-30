@@ -4,8 +4,8 @@ Seeded on 2026-11-22 for [zheref/hatsu#618](https://github.com/zheref/hatsu/issu
 
 | Module | Seed source | Commit | Notes |
 | --- | --- | --- | --- |
-| `BankaiCore` | [zheref/BankaiAndroid](https://github.com/zheref/BankaiAndroid) `BankaiCore/src` | `abe302d` (2026-08-09) | Sources and tests copied as-is. |
-| `BankaiUDF` | [zheref/BankaiAndroid](https://github.com/zheref/BankaiAndroid) `BankaiUDF/src` | `abe302d` (2026-08-09) | Sources and tests copied as-is. The Redux core is adapted MIT code; see [NOTICE.md](NOTICE.md). |
+| `BankaiCore` | [zheref/BankaiAndroid](https://github.com/zheref/BankaiAndroid) `BankaiCore/src` | `abe302d` (2026-08-09) | Sources and tests copied, then adapted: one bug fix (below). |
+| `BankaiUDF` | [zheref/BankaiAndroid](https://github.com/zheref/BankaiAndroid) `BankaiUDF/src` | `abe302d` (2026-08-09) | Sources and tests copied, then adapted: package references repointed from upstream `org.reduxkotlin` to `io.zheref.bankai.udf.redux`, and two bug fixes (below). The Redux core is adapted MIT code; see [NOTICE.md](NOTICE.md). |
 
 zheref/BankaiAndroid is the flattened, Android-only extraction of the polyglot
 [zheref/Bankai](https://github.com/zheref/Bankai) monorepo (`Kotlin/BankaiCore`,
@@ -41,12 +41,31 @@ package's scope and stay in zheref/Bankai.
   so as `runtime`-scope POM dependencies a consumer couldn't compile calls to them. The
   `includeBuild` setup had hidden that.
 - Added `maven-publish` with sources and javadoc jars and POM metadata (description,
-  MIT, SCM).
-- Inherited and left as-is: each module's `Main.kt` keeps its public `main()`, and
-  `ConvenienceTests` keeps a JUnit 4 `@get:Rule` that has no effect under JUnit Jupiter.
+  MIT, SCM). Every published jar carries the repository `LICENSE` and this package's
+  `NOTICE.md` in `META-INF/`. Remote publishing needs an explicit `-PpublishRemote=true`.
+- **Package references adapted.** A deprecated alias's `ReplaceWith` quick fix
+  (`ReducerForActionType` → `TypedReducer`) imported the upstream
+  `org.reduxkotlin.TypedReducer`; it now imports `io.zheref.bankai.udf.redux.TypedReducer`,
+  as `reducerForActionType`'s already did. No `org.reduxkotlin` reference remains in code.
+- **Bug fixes, each with a test that failed before it:**
+  - `ZSubjectOf<T>.send(value)` (BankaiUDF, `rx/Convenience.kt`) was `= this::emit`: it
+    returned a function reference and never emitted. It's now a `suspend` function that
+    calls `emit(value)` (`SubjectSendTests`).
+  - `Instant.endOfDay(timeZone)` (BankaiCore, `parity/Date+Extensions.kt`) took the date in
+    `timeZone` but converted 23:59:59 back with the system default zone. It now uses
+    `timeZone` for both (`DateExtensionsTests`).
+  - The unsubscribe function `createStore` returns (shared by every store variant) didn't
+    return when already unsubscribed, so a second call reached `removeAt(-1)` and threw,
+    or removed another registration of the same listener. A second call is now a no-op
+    (`UnsubscribeTests`, across all four store variants).
+- Inherited and left as-is: each module's `Main.kt` keeps its public `main()`;
+  `ConvenienceTests` keeps a JUnit 4 `@get:Rule` that has no effect under JUnit Jupiter;
+  and `createStore`'s "no dispatch while reducing" check stays commented out, so a
+  dispatch from inside a reducer (or from another thread mid-dispatch) isn't rejected.
+  The `dispatch` KDoc says so.
 
 ## Not seeded
 
 - `zheref/bankai-core` (archived) is the legacy version of Hatsu/Nen, not a component
-  library. Nothing was taken from it (Sergio's ruling, 2026-11-22).
-- No Insulet or GlobalLogic code or data is in this package.
+  library. Nothing was taken from it (the maintainer's ruling, 2026-11-22).
+- No employer or client code or data is in this package.

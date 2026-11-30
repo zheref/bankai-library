@@ -39,7 +39,7 @@ public fun Instant.endOfDay(
     toLocalDateTime(timeZone)
         .date
         .atTime(23, 59, 59)
-        .toInstant(TimeZone.currentSystemDefault())
+        .toInstant(timeZone)
 
 /** This instant plus 24 hours. The same as [aDayOut], under the Swift and TypeScript name. */
 public val Instant.oneDayOut: Instant get() = this.plus(1.days)

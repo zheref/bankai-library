@@ -15,7 +15,7 @@ public typealias TypedReducer<State, Action> = (state: State, action: Action) ->
     message = "Renamed to TypedReducer",
     replaceWith = ReplaceWith(
         expression = "TypedReducer",
-        imports = arrayOf("org.reduxkotlin.TypedReducer"),
+        imports = arrayOf("io.zheref.bankai.udf.redux.TypedReducer"),
     )
 )
 public typealias ReducerForActionType<TState, TAction> = (state: TState, action: TAction) -> TState

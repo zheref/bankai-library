@@ -41,13 +41,18 @@ repository, and declare the two dependencies at the released version.
 
 ### Publishing
 
-The build carries `maven-publish` (jar, sources jar, POM). `./gradlew publishToMavenLocal`
-works anywhere. The **public registry is still the maintainer's decision**, made before the
-first tag:
+The build carries `maven-publish` (jar, sources jar, javadoc jar, POM). Every jar carries
+the repository `LICENSE` and [NOTICE.md](NOTICE.md) in `META-INF/`.
+`./gradlew publishToMavenLocal` works anywhere and needs no property or credentials. The
+**public registry is still the maintainer's decision**, made before the first tag:
 
-- **GitHub Packages**: wired already. The `GitHubPackages` repository activates when
-  `GITHUB_ACTOR` and `GITHUB_TOKEN` are set (`./gradlew publish`). Consumers need a GitHub
-  token to resolve from it, even for a public repository.
+- **GitHub Packages**: wired already, and opt-in. The `GitHubPackages` repository (and so
+  its `publish…ToGitHubPackagesRepository` tasks) exists only when the build is run with
+  `-PpublishRemote=true` *and* `GITHUB_ACTOR` and `GITHUB_TOKEN` are set:
+  `./gradlew publish -PpublishRemote=true`. Credentials in the environment alone don't
+  register it, so a shell with a token exported can't publish by accident; the property
+  without the credentials fails the build. Consumers need a GitHub token to resolve from
+  it, even for a public repository.
 - **Maven Central**: anonymous resolution for every consumer. It needs the `io.zheref`
   namespace verified on Sonatype Central and a signing key, and it would add the
   signing/Central publishing plugin. The POM description and the sources and javadoc
