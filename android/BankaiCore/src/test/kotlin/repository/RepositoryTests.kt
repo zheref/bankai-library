@@ -11,8 +11,10 @@ import io.zheref.bankai.core.repository.RepositoryFlow
 import io.zheref.bankai.core.repository.Traceable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import java.time.Month
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -219,6 +221,68 @@ class RepositoryTests {
         val error = (events[1] as Event.Failure).error
         assertIs<RepoSyncError.FailedPulling>(error)
         assertEquals("offline", error.originalError.message)
+    }
+
+    // A remote's own timeout is a CancellationException while the fetch itself is still
+    // active: it is the remote failing, not the consumer going away.
+    @Test
+    fun testARemoteThatTimesOutFailsWithFailedPulling() = runTest {
+        val slow = remote(pull = { withTimeout(5) { delay(10); emptyList() } })
+        val events = collect(Repository(FakeLocal(localItems())).addRemote(slow).fetch())
+
+        assertEquals(listOf("Local", "Failure"), events.kinds())
+        val error = (events[1] as Event.Failure).error
+        assertIs<RepoSyncError.FailedPulling>(error)
+        assertIs<TimeoutCancellationException>(error.originalError)
+    }
+
+    @Test
+    fun testAnErrorFromASourceIsWrappedLikeAnException() = runTest {
+        val unfinished = remote(pull = { TODO("pull") })
+        val pulling = collect(Repository(FakeLocal(localItems())).addRemote(unfinished).fetch())
+
+        assertEquals(listOf("Local", "Failure"), pulling.kinds())
+        assertIs<NotImplementedError>(assertIs<RepoSyncError.FailedPulling>((pulling[1] as Event.Failure).error).originalError)
+
+        val broken = object : LocalDataSource<TestObject, TestFilter> {
+            override suspend fun store(items: List<TestObject>) = TODO("store")
+            override suspend fun retrieve(filter: TestFilter?): List<TestObject> = TODO("retrieve")
+        }
+        val retrieving = collect(Repository(broken).fetch())
+
+        assertEquals(listOf("Failure"), retrieving.kinds())
+        assertIs<NotImplementedError>(assertIs<RepoSyncError.FailedRetrieving>((retrieving[0] as Event.Failure).error).originalError)
+    }
+
+    @Test
+    fun testSaveWrapsErrorsAndARemoteTimeout() = runTest {
+        val unfinished = object : LocalDataSource<TestObject, TestFilter> {
+            override suspend fun store(items: List<TestObject>) = TODO("store")
+            override suspend fun retrieve(filter: TestFilter?): List<TestObject> = emptyList()
+        }
+        val storing = assertFailsWith<RepoSyncError.FailedStoring> { Repository(unfinished).save(emptyList()) }
+        assertIs<NotImplementedError>(storing.originalError)
+
+        val todo = remote(push = { TODO("push") })
+        val pushing = assertFailsWith<RepoSyncError.FailedPushing> {
+            Repository(FakeLocal(emptyList())).addRemote(todo).save(emptyList())
+        }
+        assertIs<NotImplementedError>(pushing.originalError)
+
+        val slow = remote(push = { withTimeout(5) { delay(10) } })
+        val timedOut = assertFailsWith<RepoSyncError.FailedPushing> {
+            Repository(FakeLocal(emptyList())).addRemote(slow).save(emptyList())
+        }
+        assertIs<TimeoutCancellationException>(timedOut.originalError)
+    }
+
+    private fun remote(
+        pull: suspend () -> List<TestObject> = { emptyList() },
+        push: suspend () -> Unit = {},
+    ): RemoteDataSource<TestObject, TestFilter> = object : RemoteDataSource<TestObject, TestFilter> {
+        override val label = "remote"
+        override suspend fun pull(filter: TestFilter?): List<TestObject> = pull()
+        override suspend fun push(items: List<TestObject>) = push()
     }
 
     @Test

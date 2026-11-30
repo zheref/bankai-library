@@ -1,6 +1,7 @@
 package io.zheref.bankai.core.repository
 
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Instant
 
@@ -92,8 +93,8 @@ public class Repository<V : Traceable<*>, F : Filter>(
         return RepositoryFlow(onlyLocalExpected = remotes.isEmpty()) { receiver ->
             val snapshot = try {
                 local.retrieve(filter).toMutableList()
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
+            } catch (error: Throwable) {
+                rethrowIfCancelled(error)
                 receiver.fail(RepoSyncError.FailedRetrieving(error))
                 return@RepositoryFlow
             }
@@ -102,8 +103,8 @@ public class Repository<V : Traceable<*>, F : Filter>(
             remotes.forEachIndexed { index, remote ->
                 val remoteSnapshot = try {
                     remote.pull(filter)
-                } catch (error: Exception) {
-                    if (error is CancellationException) throw error
+                } catch (error: Throwable) {
+                    rethrowIfCancelled(error)
                     receiver.fail(RepoSyncError.FailedPulling(error))
                     return@RepositoryFlow
                 }
@@ -123,20 +124,30 @@ public class Repository<V : Traceable<*>, F : Filter>(
     public suspend fun save(items: List<V>, attemptPush: Boolean = true) {
         try {
             local.store(items)
-        } catch (error: Exception) {
-            if (error is CancellationException) throw error
+        } catch (error: Throwable) {
+            rethrowIfCancelled(error)
             throw RepoSyncError.FailedStoring(error)
         }
         if (!attemptPush) return
         for (remote in remoteSources) {
             try {
                 remote.push(items)
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
+            } catch (error: Throwable) {
+                rethrowIfCancelled(error)
                 throw RepoSyncError.FailedPushing(error)
             }
         }
     }
+}
+
+/**
+ * Lets [error] propagate when the calling coroutine has been cancelled, so cancellation
+ * is never reported as a source failure. Otherwise returns, and the caller wraps [error]:
+ * a [kotlinx.coroutines.TimeoutCancellationException] from a source's own `withTimeout`
+ * arrives while the caller is still active, and is the source failing.
+ */
+private suspend fun rethrowIfCancelled(error: Throwable) {
+    if (!currentCoroutineContext().isActive) throw error
 }
 
 /**

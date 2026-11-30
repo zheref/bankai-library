@@ -118,7 +118,11 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   throws `RepoSyncError`. The body runs in the consumer's scope and is cancelled when the
   consumer stops or the flow completes, where Swift and TypeScript let it run on.
   Cancellation is never wrapped as a `RepoSyncError`; any other exception escaping the
-  body (a timeout included) fails the flow. The `SnapshotReceiver` is handed to the body
+  body (a timeout included) fails the flow. `Repository` decides by the caller's state,
+  not the throwable's type: anything a source throws while the fetch or save is still
+  active (an `Error` such as `NotImplementedError`, or the source's own `withTimeout`) is
+  wrapped as that step's `RepoSyncError` (`FailedPulling` for a remote that times out),
+  and only a cancelled fetch or save lets it propagate. The `SnapshotReceiver` is handed to the body
   only: `RepositoryFlow` doesn't implement it, as the Swift and TypeScript ones do.
 - **`RepoSyncError`** is a sealed `Exception` (`FailedStoring`, `FailedPushing`,
   `FailedRetrieving`, `FailedPulling`) carrying `originalError` as its `cause`.
