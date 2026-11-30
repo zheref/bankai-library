@@ -14,3 +14,4 @@ export * from "./opStack.js";
 export * from "./repository.js";
 export * from "./strings.js";
 export * from "./time.js";
+export * from "./timedData.js";

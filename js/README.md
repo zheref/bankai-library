@@ -17,7 +17,7 @@ npm install @zheref/bankai-core
 
 | Import | Contents |
 | --- | --- |
-| `@zheref/bankai-core` | `Repository` / `RepositoryFlow` (local-first fetch, merging remote snapshots by `updatedAt`), `FeatureFlag` + `InMemoryFeatureFlagService`, `ListGroup`, `OpStack`, `Duration` / `readable` / date helpers, collection and string helpers, `Binding`. |
+| `@zheref/bankai-core` | `Repository` / `RepositoryFlow` (local-first fetch, merging remote snapshots by `updatedAt`), `FeatureFlag` + `InMemoryFeatureFlagService`, `ListGroup`, `OpStack`, `Duration` / `readable` / date helpers, collection and string helpers, `Binding`, timed data (`secondsCounter`, `countdown`, `dateFlow` on an injectable `TimerScheduler`). |
 | `@zheref/bankai-core/udf` | A Redux-style store: `createStore`, `applyMiddleware`, `combineReducers` (sequential), `compose`, `middleware`, `createThunkMiddleware`. |
 
 ```ts
@@ -34,6 +34,22 @@ repository
 // or: for await (const snapshot of repository.fetch().snapshots()) { … }
 
 readable(Duration.weeks(20)); // "4 months"
+```
+
+Timed data are async generators: nothing runs until you iterate, leaving the loop cancels
+the timer, and an `AbortSignal` stops one while it waits. Pass a `scheduler` (or use fake
+timers) to test them without waiting.
+
+```ts
+import { countdown, dateFlow, secondsCounter } from "@zheref/bankai-core";
+
+for await (const left of countdown(10)) renderTimer(left); // 9, 8, … 0, one a second
+
+const controller = new AbortController();
+for await (const now of dateFlow({ signal: controller.signal })) renderClock(now);
+// elsewhere: controller.abort() ends the loop quietly
+
+secondsCounter(90, { continuingFrom: 30 }); // 31, 32, … 120
 ```
 
 ```ts

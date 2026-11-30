@@ -23,6 +23,7 @@ libraries**, so every supported stack has a version of the same primitives:
 | `collections.ts` | zheref/BankaiCore `Collections+Extensions.swift`; zheref/BankaiAndroid `utils/Collections.kt` | `b056f5c`, `abe302d` |
 | `strings.ts` | zheref/BankaiAndroid `utils/Strings.kt`; BankaiCore `String.randomUUID` | `abe302d`, `b056f5c` |
 | `binding.ts` | zheref/BankaiAndroid `parity/Standard.kt` (`ZBinding`) | `abe302d` |
+| `timedData.ts` | zheref/BankaiCore `TimedData.swift` (`Int`/`TimeInterval.secondsCounter`, `TimeInterval.countdown`, `Date.flow`); zheref/Bankai `Kotlin/BankaiReactive/primitives/IntExtensions.kt` (`Int.secondsCounter`) | `b056f5c`, `c8ee02b` |
 | `udf/index.ts` | zheref/BankaiAndroid `BankaiUDF/src/main/kotlin/redux/*.kt` (adapted from ReduxKotlin, MIT; see [NOTICE.md](NOTICE.md)) | `abe302d` |
 
 The tests port the seeds' own suites where they exist (`StandardExtensionsTests.swift`,
@@ -68,5 +69,17 @@ had a defect, the port fixes it rather than copy it:
   redux.js's keyed ones. The JVM-only pieces have no JS counterpart and weren't ported:
   `createSameThreadEnforcedStore`, thread utilities, the coroutine `createFlow`, the
   Combine schedulers and the deprecated aliases.
+
+- **Timed data** (`timedData.ts`): Combine publishers become lazy async generators,
+  like `snapshots()`; the Swift `RunLoop` parameter becomes an injectable
+  `TimerScheduler` (`now` + `schedule`) plus an `AbortSignal`, which ends the stream
+  quietly. Timing follows Swift, not Kotlin: the first value arrives one second in and the
+  stream ends on the last value (Kotlin's `secondsCounter` emits `1` at once and waits a
+  further second before completing). Ticks keep Foundation `Timer`'s fixed grid and skip
+  the grid points a slow consumer missed, so nothing is buffered. Swift's `Int` and
+  `TimeInterval` counters merge into one `secondsCounter(seconds, { continuingFrom })`
+  (Swift's `contiuingFrom` typo is not carried over), and `Date.flow` is `dateFlow()`. A
+  negative or non-finite duration throws a `RangeError` where Swift's `prefix` would trap
+  (negative) or `Int(_:)` would crash (non-finite).
 
 No Insulet or GlobalLogic code or data is in this package.
