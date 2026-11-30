@@ -51,9 +51,10 @@ Minimums: iOS 15, macOS 10.15, tvOS 15, watchOS 6, Mac Catalyst 15. Swift tools 
 | `BankaiUDF` | yes | yes | yes | yes | yes |
 | `BankaiApple` | yes | yes | yes | no | no |
 
-`BankaiApple` doesn't build for tvOS or watchOS yet. Its default palette uses UIKit
-system colours that tvOS and watchOS don't have, `OSEnv` reads `UIDevice`, and one file
-imports AppKit outside macOS. Making it build there means choosing a palette for those
+`BankaiApple` doesn't build for tvOS or watchOS yet, as in its seed: the files involved
+are unchanged from it (see [PROVENANCE.md](PROVENANCE.md#what-changed-in-the-move)). Its
+default palette uses UIKit system colours that tvOS and watchOS don't have, `OSEnv` reads
+`UIDevice`, and one file imports AppKit outside macOS. Making it build there means choosing a palette for those
 platforms, which is a design decision still open.
 
 Link only the products you use.
