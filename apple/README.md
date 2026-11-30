@@ -42,6 +42,17 @@ In Xcode, use **File › Add Package Dependencies…** with
 
 Minimums: iOS 15, macOS 10.15, tvOS 15, watchOS 6, Mac Catalyst 15. Swift tools 6.0.
 
+| Product | iOS | macOS | Mac Catalyst | tvOS | watchOS |
+| --- | --- | --- | --- | --- | --- |
+| `BankaiCore` | yes | yes | yes | yes | yes |
+| `BankaiUDF` | yes | yes | yes | yes | yes |
+| `BankaiApple` | yes | yes | yes | no | no |
+
+`BankaiApple` doesn't build for tvOS or watchOS yet. Its default palette uses UIKit
+system colours that tvOS and watchOS don't have, `OSEnv` reads `UIDevice`, and one file
+imports AppKit outside macOS. Making it build there means choosing a palette for those
+platforms, which is a design decision still open.
+
 Link only the products you use.
 
 ## Using `BankaiUDF`

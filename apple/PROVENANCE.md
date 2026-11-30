@@ -37,6 +37,11 @@ two: they add the `FeatureFlags.swift` doc comments, and `BankaiApple` depends o
   consumer deploys to iOS 17.0+ and macOS 12.4+, so it's unaffected.
 - Swift settings are unchanged: Swift 5 language mode with the `StrictConcurrency`
   experimental flag, as in both seeds.
+- Platforms: the manifest lists tvOS and watchOS for the whole package, as the seeds did,
+  but `BankaiApple` doesn't build for them, and neither did its seed: the files involved
+  are unchanged from it (UIKit colours and `UIDevice` those platforms lack, and an AppKit
+  import outside macOS). The README's platform table says so; `BankaiCore` and
+  `BankaiUDF` build for every listed platform.
 
 ## Not seeded
 
