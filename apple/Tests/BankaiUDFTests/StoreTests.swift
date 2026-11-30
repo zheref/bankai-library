@@ -340,6 +340,21 @@ struct MiddlewareTests {
         #expect((early, late) == (1, 1))
     }
 
+    @Test("middleware sees REPLACE but never INIT, which the bare store dispatches first")
+    func middlewareSeesReplaceNotInit() throws {
+        var seen: [ActionTypes] = []
+        let recorder = middleware { (_: MiddlewareAPI<Counter>, next, action) in
+            if let builtIn = action as? ActionTypes { seen.append(builtIn) }
+            return try next(action)
+        }
+        let store: AnyStore<Counter> = try createStore(counter, Counter(), applyMiddleware(recorder))
+        #expect(store.state.log == ["@@bankai/INIT"])
+        #expect(seen.isEmpty)
+        try store.replaceReducer(counter)
+        #expect(seen == [.replace])
+        #expect(store.state.log == ["@@bankai/INIT", "@@bankai/REPLACE"])
+    }
+
     @Test("refuses dispatch while middleware is being constructed")
     func refusesDispatchWhileConstructing() throws {
         let constructing: Middleware<Int> = { api in

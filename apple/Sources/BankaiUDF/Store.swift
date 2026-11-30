@@ -124,6 +124,10 @@ extension Store: Sendable {}
 
 /// Creates a store holding the state tree, then dispatches ``ActionTypes/initialize``.
 ///
+/// The bare store dispatches ``ActionTypes/initialize`` before an enhancer wraps it, so
+/// middleware never sees it; ``Store/replaceReducer(_:)``'s ``ActionTypes/replace``
+/// does go through the middleware chain.
+///
 /// - Parameters:
 ///   - reducer: Returns the next state given the current one and an action.
 ///   - preloadedState: The initial state.

@@ -75,7 +75,7 @@ The three stores share one design (`createStore`, middleware, thunks, sequential
 | Topic | Kotlin (`android/BankaiUDF`) | TypeScript (`js/src/udf`) | Swift (`BankaiUDF`) |
 | --- | --- | --- | --- |
 | Action type | Untyped `Store<State>`; `asTyped()` wraps it in a `TypedStore<State, Action>` | `Store<S, A = unknown>` | `Store<State, Action>`, with `AnyStore<State>` for untyped actions |
-| Built-in `INIT` / `REPLACE` with typed actions | Reach the reducer, since actions are `Any`; a `typedReducer` skips them | Cast to `A` and handed to the reducer, whatever `A` is | Reach the reducer only when `Action` can hold them (`Any`, or a protocol `ActionTypes` conforms to); middleware always sees them |
+| Built-in `INIT` / `REPLACE` with typed actions | Reach the reducer, since actions are `Any`; a `typedReducer` skips them | Cast to `A` and handed to the reducer, whatever `A` is | Reach the reducer only when `Action` can hold them (`Any`, or a protocol `ActionTypes` conforms to). Middleware sees `REPLACE` but never `INIT`, which the bare store dispatches before the chain exists |
 | An action of another type at the end of the chain | Not possible (untyped) | Not checked | Throws `StoreError.unexpectedAction` |
 | Reading state during a reduce | Throws | Throws | Permitted, never throws: returns the pre-reduce state |
 | (Un)subscribing during a reduce | Throws | Throws | Permitted, never throws: takes effect from the next dispatch. Listeners are snapshotted when the action reaches the reducer, so a middleware that (un)subscribes before calling `next` changes who that same action notifies; a listener's own dispatch takes a fresh snapshot while the outer dispatch finishes its own |

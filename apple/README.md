@@ -88,7 +88,8 @@ has to take actions of several types, use `AnyStore<State>` (`Store<State, Any>`
 `AnyReducer<State>` reducers, built from typed ones with `typedReducer`, or make `Action`
 a protocol your action types conform to. The built-in `ActionTypes` (`.initialize`,
 `.replace`) reach a reducer only when its `Action` can hold them, so a reducer over an
-`enum` of its own never sees them.
+`enum` of its own never sees them. Middleware sees `.replace`, but never `.initialize`:
+the store dispatches it before the middleware chain exists.
 
 Middleware is untyped underneath, as in Redux: it receives a `MiddlewareAPI<State>` (the
 whole dispatch chain and the state), never the store, and one middleware serves every

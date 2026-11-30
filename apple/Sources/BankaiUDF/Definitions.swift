@@ -52,9 +52,13 @@ public typealias Middleware<State> = (_ api: MiddlewareAPI<State>) throws -> (_ 
 
 /// The actions a store dispatches by itself.
 ///
-/// They travel through the middleware chain and reach the reducer when its `Action` type
-/// can hold them: `Any` (see ``AnyStore``), or a protocol that ``ActionTypes`` conforms
-/// to. A reducer over an `enum` of its own never sees them.
+/// ``replace`` travels through the whole middleware chain. ``initialize`` does not: the
+/// bare store inside `createStore` dispatches it before any enhancer has wrapped
+/// dispatch, so no middleware sees it.
+///
+/// Both reach the reducer when its `Action` type can hold them: `Any` (see
+/// ``AnyStore``), or a protocol that ``ActionTypes`` conforms to. A reducer over an
+/// `enum` of its own never sees them.
 public enum ActionTypes: String, Sendable, CaseIterable {
     /// Dispatched once when a store is created.
     case initialize = "@@bankai/INIT"
