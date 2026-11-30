@@ -2,10 +2,11 @@
  * Timed data — TypeScript port of BankaiCore's `TimedData.swift` (`Int.secondsCounter`,
  * `TimeInterval.secondsCounter(continuingFrom:)`, `TimeInterval.countdown`, `Date.flow`).
  *
- * Each stream is an async generator, like `RepositoryFlow.snapshots()`: nothing runs until
- * the first `next()` (the first turn of a `for await`), and leaving the loop early — `break`,
- * `return` or an exception — cancels it. An `AbortSignal` cancels it even while the
- * consumer is waiting for the next value; the stream then ends quietly, without an error.
+ * Each stream is a single-use `CancellableAsyncIterator`: nothing runs until the first
+ * `next()` (the first turn of a `for await`), and leaving the loop early — `break`, `return`
+ * or an exception — cancels it, as does calling `return()` or `throw()` by hand. Both, and
+ * an `AbortSignal`, take effect even while the consumer is waiting for the next value: the
+ * armed timer is cancelled at once and the waiting `next()` settles with `{ done: true }`.
  *
  * Ticks follow Foundation's repeating `Timer`, which the Swift originals are built on: they
  * fall on a fixed one-second grid anchored at the first `next()`, so scheduling latency
@@ -16,6 +17,7 @@
  */
 
 import { host } from "./runtime.js";
+import { type CancellableAsyncIterator, createStream } from "./stream.js";
 import type { Seconds } from "./time.js";
 
 /**
@@ -65,52 +67,55 @@ export interface SecondsCounterOptions extends TimedDataOptions {
 
 const TICK_MS = 1000;
 
-/** Resolves `true` after `delayMs`, or `false` as soon as `signal` aborts. */
-function sleep(delayMs: number, scheduler: TimerScheduler, signal?: AbortSignalLike): Promise<boolean> {
-  if (signal?.aborted) return Promise.resolve(false);
-  if (delayMs <= 0) return Promise.resolve(true);
-  return new Promise<boolean>((resolve) => {
-    const onAbort = (): void => {
-      cancel();
-      resolve(false);
-    };
-    const cancel = scheduler.schedule(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve(true);
-    }, delayMs);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-/** Yields the time of each tick on a one-second grid anchored at the first `next()`. */
-async function* ticks(options: TimedDataOptions): AsyncGenerator<number, void, undefined> {
-  const scheduler = options.scheduler ?? systemScheduler;
-  const start = scheduler.now();
-  let deadline = start + TICK_MS;
-  while (true) {
-    if (!(await sleep(deadline - scheduler.now(), scheduler, options.signal))) return;
-    const fired = scheduler.now();
-    // The next grid point after this tick. A late tick skips the points it overran; a
-    // timer that fires a little early never yields the same grid point twice.
-    const nextGridPoint = start + (Math.floor((fired - start) / TICK_MS) + 1) * TICK_MS;
-    deadline = Math.max(deadline + TICK_MS, nextGridPoint);
-    yield fired;
-  }
-}
-
-async function* counter(
-  count: number,
-  from: Seconds,
-  step: number,
+/**
+ * A stream that delivers `valueAt(time, n)` for the `n`-th tick, `limit` times, on a
+ * one-second grid anchored at the first `next()`. A timer is armed only while a `next()`
+ * waits, and cancelled as soon as the stream ends.
+ */
+function ticking<T>(
+  limit: number,
+  valueAt: (fired: number, delivered: number) => T,
   options: TimedDataOptions,
-): AsyncGenerator<Seconds, void, undefined> {
-  if (count === 0) return;
-  let delivered = 0;
-  for await (const _ of ticks(options)) {
-    delivered += 1;
-    yield from + step * delivered;
-    if (delivered >= count) return;
-  }
+): CancellableAsyncIterator<T> {
+  const scheduler = options.scheduler ?? systemScheduler;
+  return createStream<T>(
+    (sink) => {
+      const start = scheduler.now();
+      let deadline = start + TICK_MS;
+      let delivered = 0;
+      let cancel: (() => void) | undefined;
+
+      const fire = (): void => {
+        cancel = undefined;
+        const fired = scheduler.now();
+        // The next grid point after this tick. A late tick skips the points it overran; a
+        // timer that fires a little early never yields the same grid point twice.
+        const nextGridPoint = start + (Math.floor((fired - start) / TICK_MS) + 1) * TICK_MS;
+        deadline = Math.max(deadline + TICK_MS, nextGridPoint);
+        delivered += 1;
+        sink.value(valueAt(fired, delivered));
+      };
+
+      return {
+        demand() {
+          if (cancel) return;
+          if (delivered >= limit) {
+            sink.complete();
+            return;
+          }
+          const delayMs = deadline - scheduler.now();
+          if (delayMs <= 0) fire();
+          else cancel = scheduler.schedule(fire, delayMs);
+        },
+        close() {
+          const armed = cancel;
+          cancel = undefined;
+          armed?.();
+        },
+      };
+    },
+    { signal: options.signal },
+  );
 }
 
 function tickCount(seconds: Seconds, name: string): number {
@@ -133,13 +138,13 @@ function tickCount(seconds: Seconds, name: string): number {
 export function secondsCounter(
   seconds: Seconds,
   options: SecondsCounterOptions = {},
-): AsyncGenerator<Seconds, void, undefined> {
+): CancellableAsyncIterator<Seconds> {
   const count = tickCount(seconds, "secondsCounter");
   const from = options.continuingFrom ?? 0;
   if (!Number.isFinite(from)) {
     throw new RangeError(`secondsCounter needs a finite continuingFrom; got ${from}.`);
   }
-  return counter(count, from, 1, options);
+  return ticking(count, (_, delivered) => from + delivered, options);
 }
 
 /**
@@ -155,15 +160,15 @@ export function secondsCounter(
 export function countdown(
   seconds: Seconds,
   options: TimedDataOptions = {},
-): AsyncGenerator<Seconds, void, undefined> {
-  return counter(tickCount(seconds, "countdown"), seconds, -1, options);
+): CancellableAsyncIterator<Seconds> {
+  return ticking(tickCount(seconds, "countdown"), (_, delivered) => seconds - delivered, options);
 }
 
 /**
  * The time, once a second, without end: yields a `Date` (read from the scheduler's clock)
  * one second after the first `next()` and every second after that. Stop it by leaving the
- * loop or aborting `signal`.
+ * loop, calling `return()`, or aborting `signal`.
  */
-export async function* dateFlow(options: TimedDataOptions = {}): AsyncGenerator<Date, void, undefined> {
-  for await (const fired of ticks(options)) yield new Date(fired);
+export function dateFlow(options: TimedDataOptions = {}): CancellableAsyncIterator<Date> {
+  return ticking(Number.POSITIVE_INFINITY, (fired) => new Date(fired), options);
 }

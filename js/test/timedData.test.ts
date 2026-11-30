@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type TimerScheduler, countdown, dateFlow, secondsCounter, systemScheduler } from "../src/index.js";
+import {
+  type CancellableAsyncIterator,
+  type TimerScheduler,
+  countdown,
+  dateFlow,
+  secondsCounter,
+  systemScheduler,
+} from "../src/index.js";
 
 // Every test runs on vitest's fake clock: nothing here sleeps for real.
 
@@ -20,6 +27,34 @@ async function timeline<T>(stream: AsyncIterable<T>, runFor: number): Promise<[T
   await vi.advanceTimersByTimeAsync(runFor);
   await done;
   return seen;
+}
+
+/** How `promise` stands once pending callbacks have run: settled, or still pending. */
+async function peek<T>(promise: Promise<T>): Promise<["fulfilled", T] | ["rejected", unknown] | ["pending"]> {
+  let state: ["fulfilled", T] | ["rejected", unknown] | ["pending"] = ["pending"];
+  promise.then(
+    (value) => {
+      state = ["fulfilled", value];
+    },
+    (error: unknown) => {
+      state = ["rejected", error];
+    },
+  );
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  return state;
+}
+
+/** A scheduler that never fires on its own: it only records what is armed. */
+function heldScheduler() {
+  const armed = new Set<() => void>();
+  const scheduler: TimerScheduler = {
+    now: () => 0,
+    schedule: (callback) => {
+      armed.add(callback);
+      return () => armed.delete(callback);
+    },
+  };
+  return { scheduler, armed };
 }
 
 /** The system scheduler with every timer firing `offsetMs` late (or early, when negative). */
@@ -187,5 +222,68 @@ describe("dateFlow — TimedData.swift Date.flow", () => {
     await vi.advanceTimersByTimeAsync(500);
     expect((await next).value?.getTime()).toBe(5000);
     await stream.return();
+  });
+});
+
+const timedStreams: [string, (scheduler: TimerScheduler) => CancellableAsyncIterator<unknown>][] = [
+  ["secondsCounter", (scheduler) => secondsCounter(5, { scheduler })],
+  ["countdown", (scheduler) => countdown(5, { scheduler })],
+  ["dateFlow", (scheduler) => dateFlow({ scheduler })],
+];
+
+describe.each(timedStreams)("%s ending while a next() is pending", (_name, open) => {
+  it("return() resolves at once, settles the pending next() and leaves no timer scheduled", async () => {
+    const { scheduler, armed } = heldScheduler();
+    const stream = open(scheduler);
+    const pending = stream.next();
+    expect(armed.size).toBe(1);
+    expect(await peek(stream.return())).toEqual(["fulfilled", { done: true, value: undefined }]);
+    expect(await peek(pending)).toEqual(["fulfilled", { done: true, value: undefined }]);
+    expect(armed.size).toBe(0);
+    expect(await stream.next()).toEqual({ done: true, value: undefined });
+    expect(armed.size).toBe(0);
+  });
+
+  it("throw() rejects at once with the given error and leaves no timer scheduled", async () => {
+    const { scheduler, armed } = heldScheduler();
+    const stream = open(scheduler);
+    const pending = stream.next();
+    const reason = new Error("stop");
+    expect(await peek(stream.throw(reason))).toEqual(["rejected", reason]);
+    expect(await peek(pending)).toEqual(["fulfilled", { done: true, value: undefined }]);
+    expect(armed.size).toBe(0);
+  });
+});
+
+describe("timed data with overlapping next() calls", () => {
+  it("settles them in order, one tick apart, then ends", async () => {
+    const stream = secondsCounter(3);
+    const arrived: [IteratorResult<number, void>, number][] = [];
+    const requests = [stream.next(), stream.next(), stream.next(), stream.next()].map((request) =>
+      request.then((result) => {
+        arrived.push([result, Date.now()]);
+      }),
+    );
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    await Promise.all(requests);
+    expect(arrived).toEqual([
+      [{ done: false, value: 1 }, 1000],
+      [{ done: false, value: 2 }, 2000],
+      [{ done: false, value: 3 }, 3000],
+      [{ done: true, value: undefined }, 3000],
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("releases the armed timer on the injected scheduler when the signal aborts", async () => {
+    const { scheduler, armed } = heldScheduler();
+    const controller = new AbortController();
+    const stream = dateFlow({ scheduler, signal: controller.signal });
+    const pending = stream.next();
+    expect(armed.size).toBe(1);
+    controller.abort();
+    expect(await pending).toEqual({ done: true, value: undefined });
+    expect(armed.size).toBe(0);
   });
 });
