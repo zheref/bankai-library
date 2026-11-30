@@ -5,7 +5,7 @@ Seeded on 2026-11-22 for [zheref/hatsu#618](https://github.com/zheref/hatsu/issu
 | Target | Seed source | Commit | Notes |
 | --- | --- | --- | --- |
 | `BankaiCore` | [zheref/BankaiCore](https://github.com/zheref/BankaiCore) `Sources/BankaiCore`, `Tests/BankaiCoreTests` | `b056f5c` (2025-05-25) | Copied as-is. `BankaiCore.swift` (an empty `import Combine` stub) was dropped. `AnyScheduler.swift` is vendored third-party code, now marked with a two-line attribution header; see [NOTICE.md](NOTICE.md). |
-| `BankaiApple` | [zheref/BankaiApple](https://github.com/zheref/BankaiApple) `Sources/BankaiApple`, `Tests/BankaiAppleTests` | `a69891e` (2025-05-25) | Copied as-is. Three empty placeholder files were dropped: `BankaiApple.swift`, `Components/TextInput.swift` and `Modifiers/OnReturnPressModifier.swift` (both "moved to Kro"). |
+| `BankaiApple` | [zheref/BankaiApple](https://github.com/zheref/BankaiApple) `Sources/BankaiApple`, `Tests/BankaiAppleTests` | `a69891e` (2025-05-25) | Copied as-is. Three empty placeholder files were dropped: `BankaiApple.swift`, `Components/TextInput.swift` and `Modifiers/OnReturnPressModifier.swift` (the last two marked as moved into the app). |
 
 ## Ported within this monorepo
 
@@ -34,12 +34,12 @@ two: they add the `FeatureFlags.swift` doc comments, and `BankaiApple` depends o
   apply to the whole package. That means `BankaiCore` moves from iOS 13 to iOS 15 (with
   tvOS and Mac Catalyst 15) to match `BankaiApple`, and a BankaiCore-only consumer
   inherits the higher floor. macOS stays at 10.15 and watchOS at 6. The maintained
-  consumer, KroApple, deploys to iOS 17.0+ and macOS 12.4+, so it's unaffected.
+  consumer deploys to iOS 17.0+ and macOS 12.4+, so it's unaffected.
 - Swift settings are unchanged: Swift 5 language mode with the `StrictConcurrency`
   experimental flag, as in both seeds.
 
 ## Not seeded
 
 - `zheref/bankai-core` (archived) is the legacy version of Hatsu/Nen, not a component
-  library. Nothing was taken from it (Sergio's ruling, 2026-11-22).
-- No Insulet or GlobalLogic code or data is in this package.
+  library. Nothing was taken from it (the maintainer's ruling, 2026-11-22).
+- No employer or client code or data is in this package.

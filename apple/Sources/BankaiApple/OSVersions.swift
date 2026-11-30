@@ -144,14 +144,14 @@ public class OSEnv: Hashable {
         targetVersion >= expectedVersion
     }
     
-    /// Earliest version supported by Kro
+    /// Earliest version supported by the app
     #if os(macOS)
     public static let lowestSupported: OSVersion = .monterey
     #else
     public static let lowestSupported: OSVersion = .v17
     #endif
     
-    /// Latest version supported by Kro
+    /// Latest version supported by the app
     #if os(macOS)
     public static let latestSupported: OSVersion = .sequoia
     #else
@@ -181,7 +181,7 @@ public class OSEnv: Hashable {
     }
     
     /// Virtual target version at compile time. If enforced is not set,
-    /// it will resolve to latest version supported by Kro.
+    /// it will resolve to latest version supported by the app.
     /// See and/or override "Latest".
     public var targetVersion: OSVersion { enforced ?? Self.latestSupported }
     
