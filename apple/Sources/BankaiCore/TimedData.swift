@@ -42,26 +42,13 @@ extension PassthroughSubject {
 }
 
 extension AnyPublisher {
+    /// A publisher whose events come from `collector`, run once per subscriber.
+    ///
+    /// The collector starts only once the subscriber is attached and has requested
+    /// demand, so events it sends synchronously are delivered. Cancelling the
+    /// subscription cancels the `AnyCancellable` the collector returned.
     public static func create<T, E: Error>(_ collector: @escaping ((ZEvent<T, E>) -> Void) -> AnyCancellable) -> AnyPublisher<T, E> {
-        let subject = PassthroughSubject<T, E>()
-        var cancellable: Cancellable?
-        
-        return subject.handleEvents { subscription in
-            cancellable = collector { result in
-                let receiver = subject.eraseToAnySubscriber()
-                switch result {
-                case .value(let val):
-                    let _ = receiver.receive(val)
-                case .complete:
-                    receiver.receive(completion: .finished)
-                case .failure(let error):
-                    receiver.receive(completion: .failure(error))
-                }
-            }
-        } receiveCompletion: { completion in }
-        receiveCancel: {
-            cancellable?.cancel()
-        }.eraseToAnyPublisher()
+        CollectorPublisher(collector: collector).eraseToAnyPublisher()
     }
     
     static func create2<T, E: Error>(_ collector: @escaping ((ZEvent<T, E>) -> Void) -> AnyCancellable) -> AnyPublisher<T, E> {
@@ -83,6 +70,56 @@ extension AnyPublisher {
                 cancellable.cancel()
             })
             .eraseToAnyPublisher()
+    }
+}
+
+/// Backs `AnyPublisher.create`: attaches the subscriber to a fresh subject first, then
+/// runs the collector, so nothing the collector sends synchronously is dropped.
+private struct CollectorPublisher<Output, Failure: Error>: Publisher {
+    let collector: ((ZEvent<Output, Failure>) -> Void) -> AnyCancellable
+
+    func receive<S: Subscriber>(subscriber: S) where S.Input == Output, S.Failure == Failure {
+        let subject = PassthroughSubject<Output, Failure>()
+        let cancellation = CollectorCancellation()
+        subject
+            .handleEvents(receiveCancel: { cancellation.cancel() })
+            .receive(subscriber: subscriber)
+        cancellation.attach(collector { event in
+            switch event {
+            case .value(let value):
+                subject.send(value)
+            case .complete:
+                subject.send(completion: .finished)
+            case .failure(let error):
+                subject.send(completion: .failure(error))
+            }
+        })
+    }
+}
+
+/// Holds a collector's cancellable, which only exists once the collector returns. A
+/// cancel that arrives first (a downstream that stops early) is applied on attach.
+/// Combine may cancel from any thread, hence the lock.
+private final class CollectorCancellation {
+    private let lock = NSLock()
+    private var cancellable: AnyCancellable?
+    private var isCancelled = false
+
+    func attach(_ cancellable: AnyCancellable) {
+        lock.lock()
+        let cancelNow = isCancelled
+        if !cancelNow { self.cancellable = cancellable }
+        lock.unlock()
+        if cancelNow { cancellable.cancel() }
+    }
+
+    func cancel() {
+        lock.lock()
+        isCancelled = true
+        let pending = cancellable
+        cancellable = nil
+        lock.unlock()
+        pending?.cancel()
     }
 }
 

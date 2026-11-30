@@ -18,3 +18,10 @@ semantic versions.
   `String.camelCase()`, `String.random(length:)` (with a `using:` generator overload),
   `listMixing(_:...)`, `Array.plusElements(of:)` and `ZBinding` (`init(get:set:)`,
   `.create(_:)`, `.constant(_:)`, `current`).
+
+### Fixed
+
+- `AnyPublisher.create` delivered nothing, not even completion, when its collector sent
+  events synchronously: it ran the collector before the subscriber had demand. The
+  collector now runs once per subscriber, after that subscriber is attached, and a
+  downstream that cancels early still cancels it.
