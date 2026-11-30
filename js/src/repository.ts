@@ -227,6 +227,8 @@ export class RepositoryFlow<T> implements SnapshotReceiver<T> {
     host.queueMicrotask(() => {
       // Wrapping the call in a promise executor routes a body that throws synchronously
       // (a non-async function) through the same failure path as a rejected promise.
+      // The body is still invoked synchronously within this microtask; its completion
+      // or failure is delivered a few ticks later.
       new Promise<void>((resolve) => resolve(this.body(this))).then(
         // A body that returns without completing the flow completes it here, so a
         // consumer is never left waiting.

@@ -57,7 +57,7 @@ const store = createStore(reducer, initialState, applyMiddleware(createThunkMidd
 
 ```sh
 cd js
-npm ci
+npm ci --ignore-scripts   # what CI runs; no dependency needs its install script
 npm run typecheck && npm test && npm run build
 ```
 
