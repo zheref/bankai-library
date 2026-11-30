@@ -44,10 +44,14 @@ extension PassthroughSubject {
 extension AnyPublisher {
     /// A publisher whose events come from `collector`, run once per subscriber.
     ///
-    /// The collector starts only once the subscriber is attached and has requested
-    /// demand, so events it sends synchronously are delivered. Cancelling the
-    /// subscription cancels the `AnyCancellable` the collector returned.
-    public static func create<T, E: Error>(_ collector: @escaping ((ZEvent<T, E>) -> Void) -> AnyCancellable) -> AnyPublisher<T, E> {
+    /// The collector starts once the subscriber is attached, and may call `send`
+    /// synchronously or later, from any thread. Values are buffered and released strictly
+    /// by the subscriber's demand, in order; a completion or failure is delivered after
+    /// the values sent before it, and anything sent after it is dropped. The
+    /// `AnyCancellable` the collector returns is cancelled exactly once: when the
+    /// subscription is cancelled or once the completion has been delivered. After a
+    /// cancel, nothing more reaches the subscriber.
+    public static func create<T, E: Error>(_ collector: @escaping (_ send: @escaping (ZEvent<T, E>) -> Void) -> AnyCancellable) -> AnyPublisher<T, E> {
         CollectorPublisher(collector: collector).eraseToAnyPublisher()
     }
     
@@ -73,53 +77,135 @@ extension AnyPublisher {
     }
 }
 
-/// Backs `AnyPublisher.create`: attaches the subscriber to a fresh subject first, then
-/// runs the collector, so nothing the collector sends synchronously is dropped.
+/// Backs `AnyPublisher.create`: hands each subscriber its own ``CollectorSubscription``,
+/// then starts the collector.
 private struct CollectorPublisher<Output, Failure: Error>: Publisher {
-    let collector: ((ZEvent<Output, Failure>) -> Void) -> AnyCancellable
+    let collector: (@escaping (ZEvent<Output, Failure>) -> Void) -> AnyCancellable
 
     func receive<S: Subscriber>(subscriber: S) where S.Input == Output, S.Failure == Failure {
-        let subject = PassthroughSubject<Output, Failure>()
-        let cancellation = CollectorCancellation()
-        subject
-            .handleEvents(receiveCancel: { cancellation.cancel() })
-            .receive(subscriber: subscriber)
-        cancellation.attach(collector { event in
-            switch event {
-            case .value(let value):
-                subject.send(value)
-            case .complete:
-                subject.send(completion: .finished)
-            case .failure(let error):
-                subject.send(completion: .failure(error))
-            }
-        })
+        let subscription = CollectorSubscription(subscriber: subscriber)
+        subscriber.receive(subscription: subscription)
+        subscription.start(collector)
     }
 }
 
-/// Holds a collector's cancellable, which only exists once the collector returns. A
-/// cancel that arrives first (a downstream that stops early) is applied on attach.
-/// Combine may cancel from any thread, hence the lock.
-private final class CollectorCancellation {
+/// Buffers a collector's events and releases them by demand.
+///
+/// Every piece of mutable state is guarded by `lock`, which is never held while calling
+/// out (to the subscriber or to the collector's cancellable), so a subscriber may request
+/// more demand or cancel from inside `receive(_:)`. `isDelivering` makes one caller at a
+/// time drain the buffer; a caller that finds a drain running leaves its work to it.
+private final class CollectorSubscription<Downstream: Subscriber>: Subscription, @unchecked Sendable {
     private let lock = NSLock()
-    private var cancellable: AnyCancellable?
-    private var isCancelled = false
+    private var downstream: Downstream?
+    private var demand: Subscribers.Demand = .none
+    private var buffer: [Downstream.Input] = []
+    private var completion: Subscribers.Completion<Downstream.Failure>?
+    private var isDelivering = false
+    private var hasStarted = false
+    /// Set by a cancel or once the completion is accepted: later events are dropped.
+    private var isTerminated = false
+    private var collectorCancellable: AnyCancellable?
 
-    func attach(_ cancellable: AnyCancellable) {
+    init(subscriber: Downstream) {
+        self.downstream = subscriber
+    }
+
+    /// Runs the collector, once. A termination that happens before the collector returns
+    /// (a synchronous completion, or a downstream that cancels early) cancels its
+    /// cancellable as soon as it exists.
+    func start(_ collector: (@escaping (ZEvent<Downstream.Input, Downstream.Failure>) -> Void) -> AnyCancellable) {
         lock.lock()
-        let cancelNow = isCancelled
-        if !cancelNow { self.cancellable = cancellable }
+        guard !hasStarted, downstream != nil else {
+            lock.unlock()
+            return
+        }
+        hasStarted = true
+        lock.unlock()
+
+        let cancellable = collector { [weak self] event in self?.receive(event) }
+
+        lock.lock()
+        let cancelNow = downstream == nil
+        if !cancelNow { collectorCancellable = cancellable }
         lock.unlock()
         if cancelNow { cancellable.cancel() }
     }
 
+    func request(_ demand: Subscribers.Demand) {
+        lock.lock()
+        self.demand += demand
+        lock.unlock()
+        drain()
+    }
+
     func cancel() {
         lock.lock()
-        isCancelled = true
-        let pending = cancellable
-        cancellable = nil
+        guard downstream != nil else {
+            lock.unlock()
+            return
+        }
+        isTerminated = true
+        downstream = nil
+        buffer.removeAll()
+        completion = nil
+        let cancellable = collectorCancellable
+        collectorCancellable = nil
         lock.unlock()
-        pending?.cancel()
+        cancellable?.cancel()
+    }
+
+    private func receive(_ event: ZEvent<Downstream.Input, Downstream.Failure>) {
+        lock.lock()
+        guard !isTerminated else {
+            lock.unlock()
+            return
+        }
+        switch event {
+        case .value(let value):
+            buffer.append(value)
+        case .complete:
+            isTerminated = true
+            completion = .finished
+        case .failure(let error):
+            isTerminated = true
+            completion = .failure(error)
+        }
+        lock.unlock()
+        drain()
+    }
+
+    private func drain() {
+        lock.lock()
+        guard !isDelivering else {
+            lock.unlock()
+            return
+        }
+        isDelivering = true
+        while let downstream {
+            if !buffer.isEmpty, demand > .none {
+                let value = buffer.removeFirst()
+                demand -= 1
+                lock.unlock()
+                let more = downstream.receive(value)
+                lock.lock()
+                demand += more
+            } else if buffer.isEmpty, let completion {
+                self.completion = nil
+                self.downstream = nil
+                let cancellable = collectorCancellable
+                collectorCancellable = nil
+                isDelivering = false
+                lock.unlock()
+                downstream.receive(completion: completion)
+                cancellable?.cancel()
+                return
+            } else {
+                break
+            }
+        }
+        isDelivering = false
+        lock.unlock()
     }
 }
 

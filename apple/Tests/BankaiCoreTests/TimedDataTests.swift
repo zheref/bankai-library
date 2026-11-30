@@ -92,5 +92,180 @@ struct TimedDataTests {
         cancellable.cancel()
         #expect(cancelled)
     }
+
+    // MARK: Demand
+
+    @Test("values beyond demand are buffered and released, in order, as demand arrives")
+    func createHonoursDemand() {
+        let publisher: AnyPublisher<Int, Never> = .create { send in
+            for n in 0..<6 { send(.value(n)) }
+            send(.complete)
+            return AnyCancellable {}
+        }
+        let recorder = DemandRecorder<Int, Never>(initialDemand: .max(1))
+        publisher.subscribe(recorder)
+        #expect(recorder.events == [.value(0)])
+        recorder.request(.max(2))
+        #expect(recorder.events == [.value(0), .value(1), .value(2)])
+        recorder.request(.max(5))
+        #expect(recorder.events == [0, 1, 2, 3, 4, 5].map { .value($0) } + [.finished])
+    }
+
+    @Test("demand a subscriber returns from receive(_:) counts")
+    func createHonoursDemandReturnedFromReceive() {
+        let publisher: AnyPublisher<Int, Never> = .create { send in
+            for n in 0..<3 { send(.value(n)) }
+            send(.complete)
+            return AnyCancellable {}
+        }
+        let recorder = DemandRecorder<Int, Never>(initialDemand: .max(1), demandPerValue: .max(1))
+        publisher.subscribe(recorder)
+        #expect(recorder.events == [.value(0), .value(1), .value(2), .finished])
+    }
+
+    @Test("completion and failure wait for the buffered values before them")
+    func createDeliversTerminationAfterBufferedValues() {
+        let finishing: AnyPublisher<Int, Failure> = .create { send in
+            send(.value(1))
+            send(.value(2))
+            send(.complete)
+            send(.value(99))
+            return AnyCancellable {}
+        }
+        let finished = DemandRecorder<Int, Failure>(initialDemand: .none)
+        finishing.subscribe(finished)
+        #expect(finished.events.isEmpty)
+        finished.request(.max(1))
+        #expect(finished.events == [.value(1)])
+        finished.request(.max(1))
+        #expect(finished.events == [.value(1), .value(2), .finished])
+
+        let failing: AnyPublisher<Int, Failure> = .create { send in
+            send(.value(1))
+            send(.failure(Failure()))
+            send(.complete)
+            return AnyCancellable {}
+        }
+        let failed = DemandRecorder<Int, Failure>(initialDemand: .none)
+        failing.subscribe(failed)
+        #expect(failed.events.isEmpty)
+        failed.request(.unlimited)
+        #expect(failed.events == [.value(1), .failed])
+    }
+
+    @Test("cancelling mid-stream stops delivery and calls the collector's handler once")
+    func createCancelsMidStream() {
+        var send: ((ZEvent<Int, Never>) -> Void)?
+        var handlerCalls = 0
+        let publisher: AnyPublisher<Int, Never> = .create { emit in
+            send = emit
+            return AnyCancellable { handlerCalls += 1 }
+        }
+        let recorder = DemandRecorder<Int, Never>(initialDemand: .max(1))
+        publisher.subscribe(recorder)
+        send?(.value(1))
+        send?(.value(2))
+        #expect(recorder.events == [.value(1)])
+        recorder.cancel()
+        recorder.request(.unlimited)
+        send?(.value(3))
+        send?(.complete)
+        recorder.cancel()
+        #expect(recorder.events == [.value(1)])
+        #expect(handlerCalls == 1)
+    }
+
+    @Test("completion calls the collector's handler once, and later events are dropped")
+    func createCancelsCollectorOnCompletion() {
+        var send: ((ZEvent<Int, Never>) -> Void)?
+        var handlerCalls = 0
+        let publisher: AnyPublisher<Int, Never> = .create { emit in
+            send = emit
+            return AnyCancellable { handlerCalls += 1 }
+        }
+        let recorder = DemandRecorder<Int, Never>(initialDemand: .unlimited)
+        publisher.subscribe(recorder)
+        send?(.value(1))
+        send?(.complete)
+        send?(.value(2))
+        recorder.cancel()
+        #expect(recorder.events == [.value(1), .finished])
+        #expect(handlerCalls == 1)
+    }
+
+    @Test("an asynchronous collector is released by demand from another thread")
+    func createHonoursDemandAcrossThreads() async {
+        let sent = DispatchSemaphore(value: 0)
+        let publisher: AnyPublisher<Int, Never> = .create { send in
+            DispatchQueue(label: "collector").async {
+                for n in 0..<100 { send(.value(n)) }
+                send(.complete)
+                sent.signal()
+            }
+            return AnyCancellable {}
+        }
+        let recorder = DemandRecorder<Int, Never>(initialDemand: .max(1))
+        publisher.subscribe(recorder)
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async {
+                sent.wait()
+                done.resume()
+            }
+        }
+        #expect(recorder.events == [.value(0)])
+        DispatchQueue.concurrentPerform(iterations: 99) { _ in recorder.request(.max(1)) }
+        #expect(recorder.events == (0..<100).map { .value($0) } + [.finished])
+    }
+}
+
+/// A subscriber that requests demand by hand and records what it receives.
+private final class DemandRecorder<Input: Equatable, Failure: Error>: Subscriber, @unchecked Sendable {
+    enum Event: Equatable {
+        case value(Input)
+        case finished
+        case failed
+    }
+
+    private let lock = NSLock()
+    private let initialDemand: Subscribers.Demand
+    private let demandPerValue: Subscribers.Demand
+    private var subscription: Subscription?
+    private var recorded: [Event] = []
+
+    init(initialDemand: Subscribers.Demand, demandPerValue: Subscribers.Demand = .none) {
+        self.initialDemand = initialDemand
+        self.demandPerValue = demandPerValue
+    }
+
+    var events: [Event] {
+        lock.lock(); defer { lock.unlock() }
+        return recorded
+    }
+
+    func request(_ demand: Subscribers.Demand) {
+        lock.lock(); let subscription = self.subscription; lock.unlock()
+        subscription?.request(demand)
+    }
+
+    func cancel() {
+        lock.lock(); let subscription = self.subscription; lock.unlock()
+        subscription?.cancel()
+    }
+
+    func receive(subscription: Subscription) {
+        lock.lock(); self.subscription = subscription; lock.unlock()
+        if initialDemand > .none { subscription.request(initialDemand) }
+    }
+
+    func receive(_ input: Input) -> Subscribers.Demand {
+        lock.lock(); recorded.append(.value(input)); lock.unlock()
+        return demandPerValue
+    }
+
+    func receive(completion: Subscribers.Completion<Failure>) {
+        lock.lock()
+        if case .finished = completion { recorded.append(.finished) } else { recorded.append(.failed) }
+        lock.unlock()
+    }
 }
 #endif
