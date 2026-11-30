@@ -60,6 +60,12 @@ had a defect, the port fixes it rather than copy it:
   re-thrown as uncaught, never reported as a repository failure.
 - **`readable()` bucket edges** use a 30-day month and a 365-day year, so it never
   reads "0 months" (28–29 days) or "0 years" (360–364 days). The Swift seed did.
+- **Negative durations** put one `-` before the reading of the absolute value:
+  `digitalDuration(-65)` → `"-01:05"`, `readable(-65)` → `"-1 minute"`, counts rounded
+  toward zero, and no sign when the count is 0. The Swift seed signs each field
+  (`digitalDuration` gives `"-1:-5"`), reads every negative `readable` in seconds with
+  a singular label (`self < 60` is always true), and traps on `readable(preferring:)`
+  when converting a negative count to `UInt64`.
 - **`OpStack`** no longer prints to the console.
 - **UDF store:** unsubscribing twice is a no-op (the Kotlin version fell through to
   `removeAt(-1)`). A reducer that dispatches now throws `Reducers may not dispatch

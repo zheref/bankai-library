@@ -18,3 +18,6 @@ All notable changes to `@zheref/bankai-core`. Tags are `js/vX.Y.Z`.
 - A `RepositoryFlow` body that throws synchronously (a non-async function) now ends
   the flow with a `RepoSyncError` failure, as a rejected promise does, instead of
   escaping as an uncaught exception and leaving the consumer waiting.
+- Negative durations read as a sign before the absolute value: `digitalDuration(-65)`
+  is `"-01:05"` (was `"-1:-5"`) and `readable(-65)` is `"-1 minute"` (was
+  `"-65 seconds"`). A count that rounds to 0 carries no sign.

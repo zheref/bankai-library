@@ -64,6 +64,25 @@ describe("time — ported from StandardExtensionsTests.swift", () => {
     expect(digitalDuration(Duration.hours(2) + 125)).toBe("02:02");
     expect(digitalDuration(Duration.hours(2) + 125, true)).toBe("02:02:05");
   });
+
+  it("formats a negative clock-style duration as a sign before the absolute value", () => {
+    expect(digitalDuration(-65)).toBe("-01:05");
+    expect(digitalDuration(-59.9)).toBe("-00:59");
+    expect(digitalDuration(-(Duration.hours(2) + 125))).toBe("-02:02");
+    expect(digitalDuration(-(Duration.hours(2) + 125), true)).toBe("-02:02:05");
+    expect(digitalDuration(-0.4)).toBe("00:00"); // nothing left to sign
+  });
+
+  it("reads a negative duration as a sign before the reading of its absolute value", () => {
+    expect(readable(-1)).toBe("-1 second");
+    expect(readable(-42)).toBe("-42 seconds");
+    expect(readable(-65)).toBe("-1 minute");
+    expect(readable(Duration.weeks(-20))).toBe("-4 months");
+    expect(readable(Duration.hours(-3), { unit: "minute" })).toBe("-180 minutes");
+    expect(readable(-90, { unit: "minute" })).toBe("-1 minute"); // rounded toward zero
+    expect(readable(Duration.minutes(-5), { abbreviated: true })).toBe("-5min");
+    expect(readable(-0.5)).toBe("0 seconds"); // nothing left to sign
+  });
 });
 
 describe("dates — ported from DateExtensionsTests.swift", () => {
