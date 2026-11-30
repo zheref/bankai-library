@@ -1,0 +1,160 @@
+package io.zheref.bankai.core.repository
+
+import kotlinx.coroutines.CancellationException
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Instant
+
+/**
+ * What a fetch can be narrowed by. Implement it with whatever else your sources
+ * filter on.
+ *
+ * @property onlyLocally Whether the fetch skips the remotes.
+ */
+public interface Filter {
+    public val onlyLocally: Boolean
+}
+
+/**
+ * An identifiable value that knows when it was last updated.
+ *
+ * @property updatedAt When the value last changed, or `null` when unknown.
+ */
+public interface Traceable<out Id> {
+    public val id: Id
+    public val updatedAt: Instant?
+}
+
+/**
+ * A source of data that may need preparing before use.
+ */
+public interface DataSource {
+    /** Prepares the source. Does nothing unless overridden. */
+    public fun prepare() {}
+}
+
+/**
+ * The source a [Repository] reads first and stores into: a database, a cache, a file.
+ */
+public interface LocalDataSource<V : Traceable<*>, in F : Filter> : DataSource {
+    public suspend fun store(items: List<V>)
+    public suspend fun retrieve(filter: F?): List<V>
+}
+
+/**
+ * A source a [Repository] pulls from after the local one and pushes saves to.
+ *
+ * @property label Names this remote in the snapshots it produces.
+ */
+public interface RemoteDataSource<V : Traceable<*>, in F : Filter> : DataSource {
+    public val label: String
+    public suspend fun pull(filter: F?): List<V>
+    public suspend fun push(items: List<V>)
+}
+
+/**
+ * A local-first repository over one [local] source and any number of [remotes].
+ *
+ * A fetch reads the local source first, then pulls each remote in turn. Every remote
+ * snapshot is merged into the running result, keeping the most recently updated
+ * version of each item (see [Traceable.updatedAt]), and every snapshot is delivered
+ * through a [RepositoryFlow].
+ */
+public class Repository<V : Traceable<*>, F : Filter>(
+    public val local: LocalDataSource<V, F>,
+    remotes: List<RemoteDataSource<V, F>> = emptyList(),
+) : DataSource {
+
+    private val remoteSources = CopyOnWriteArrayList(remotes)
+
+    /** The remotes, in the order they are pulled. */
+    public val remotes: List<RemoteDataSource<V, F>> get() = remoteSources.toList()
+
+    /** Adds [remote] after the existing remotes. */
+    public fun addRemote(remote: RemoteDataSource<V, F>): Repository<V, F> = apply { remoteSources += remote }
+
+    /** Prepares the local source, then every remote. */
+    override fun prepare() {
+        local.prepare()
+        remoteSources.forEach { it.prepare() }
+    }
+
+    /**
+     * Fetches the items matching [filter]: the local snapshot first, then one merged
+     * snapshot per remote. The flow completes after the last remote, or right after the
+     * local snapshot when there are no remotes or [Filter.onlyLocally] is set. It fails
+     * with [RepoSyncError.FailedRetrieving] or [RepoSyncError.FailedPulling] at the first
+     * failing source, and pulls no further remotes.
+     *
+     * Snapshots are copies: the list the local source returned is never modified.
+     */
+    public fun fetch(filter: F? = null): RepositoryFlow<List<V>> {
+        val remotes = if (filter?.onlyLocally == true) emptyList() else remoteSources.toList()
+        return RepositoryFlow(onlyLocalExpected = remotes.isEmpty()) { receiver ->
+            val snapshot = try {
+                local.retrieve(filter).toMutableList()
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                receiver.fail(RepoSyncError.FailedRetrieving(error))
+                return@RepositoryFlow
+            }
+            receiver.sendLocal(snapshot.toList())
+
+            remotes.forEachIndexed { index, remote ->
+                val remoteSnapshot = try {
+                    remote.pull(filter)
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    receiver.fail(RepoSyncError.FailedPulling(error))
+                    return@RepositoryFlow
+                }
+                resolveMostRecentData(snapshot, remoteSnapshot)
+                receiver.sendRemote(snapshot.toList(), remote.label, hold = index != remotes.lastIndex)
+            }
+        }
+    }
+
+    /**
+     * Stores [items] locally, then pushes them to every remote in order unless
+     * [attemptPush] is `false`.
+     *
+     * @throws RepoSyncError.FailedStoring when the local source fails; nothing is pushed.
+     * @throws RepoSyncError.FailedPushing at the first remote that fails.
+     */
+    public suspend fun save(items: List<V>, attemptPush: Boolean = true) {
+        try {
+            local.store(items)
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            throw RepoSyncError.FailedStoring(error)
+        }
+        if (!attemptPush) return
+        for (remote in remoteSources) {
+            try {
+                remote.push(items)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                throw RepoSyncError.FailedPushing(error)
+            }
+        }
+    }
+}
+
+/**
+ * Merges [remote] into [snapshot] in place. A remote item replaces the local item with
+ * its id unless both carry `updatedAt` and the local one is at least as recent. Remote
+ * items with new ids are appended.
+ */
+internal fun <V : Traceable<*>> resolveMostRecentData(snapshot: MutableList<V>, remote: List<V>) {
+    for (item in remote) {
+        val index = snapshot.indexOfFirst { it.id == item.id }
+        if (index < 0) {
+            snapshot += item
+            continue
+        }
+        val remoteDate = item.updatedAt
+        val localDate = snapshot[index].updatedAt
+        if (remoteDate == null || localDate == null || remoteDate > localDate) {
+            snapshot[index] = item
+        }
+    }
+}
