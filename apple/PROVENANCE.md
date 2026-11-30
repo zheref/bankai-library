@@ -4,7 +4,7 @@ Seeded on 2026-11-22 for [zheref/hatsu#618](https://github.com/zheref/hatsu/issu
 
 | Target | Seed source | Commit | Notes |
 | --- | --- | --- | --- |
-| `BankaiCore` | [zheref/BankaiCore](https://github.com/zheref/BankaiCore) `Sources/BankaiCore`, `Tests/BankaiCoreTests` | `b056f5c` (2025-05-25) | Copied as-is. `BankaiCore.swift` (an empty `import Combine` stub) was dropped. `AnyScheduler.swift` is vendored third-party code, now marked with a two-line attribution header; see [NOTICE.md](NOTICE.md). |
+| `BankaiCore` | [zheref/BankaiCore](https://github.com/zheref/BankaiCore) `Sources/BankaiCore`, `Tests/BankaiCoreTests` | `b056f5c` (2025-05-25) | Copied, with one behavioural fix: `AnyPublisher.create` (`TimedData.swift`) was rewritten; see [Moving from the standalone seed package](#moving-from-the-standalone-seed-package). `BankaiCore.swift` (an empty `import Combine` stub) was dropped. `AnyScheduler.swift` is vendored third-party code, now marked with a two-line attribution header; see [NOTICE.md](NOTICE.md). Parity helpers were added later (below). |
 | `BankaiApple` | [zheref/BankaiApple](https://github.com/zheref/BankaiApple) `Sources/BankaiApple`, `Tests/BankaiAppleTests` | `a69891e` (2025-05-25) | Copied as-is. Three empty placeholder files were dropped: `BankaiApple.swift`, `Components/TextInput.swift` and `Modifiers/OnReturnPressModifier.swift` (the last two marked as moved into the app). |
 
 ## Ported within this monorepo
@@ -26,22 +26,68 @@ two: they add the `FeatureFlags.swift` doc comments, and `BankaiApple` depends o
 
 ## What changed in the move
 
-- One package, `BankaiLibrary`, with two products, `BankaiCore` and `BankaiApple`. Its
-  manifest is the repository-root `Package.swift`, because SwiftPM resolves a package at
-  its repository's root. The old remote `BankaiCore` dependency on `branch: "main"` became
+- One package, `BankaiLibrary`, with three products: `BankaiCore` and `BankaiApple` from
+  the seeds, and `BankaiUDF`, ported within this monorepo. Its manifest is the
+  repository-root `Package.swift`, because SwiftPM resolves a package at its
+  repository's root. The old remote `BankaiCore` dependency on `branch: "main"` became
   an in-package target dependency.
 - Platforms take the **higher** floor of the two seeds, because SwiftPM's `platforms`
   apply to the whole package. That means `BankaiCore` moves from iOS 13 to iOS 15 (with
   tvOS and Mac Catalyst 15) to match `BankaiApple`, and a BankaiCore-only consumer
   inherits the higher floor. macOS stays at 10.15 and watchOS at 6. The maintained
   consumer deploys to iOS 17.0+ and macOS 12.4+, so it's unaffected.
-- Swift settings are unchanged: Swift 5 language mode with the `StrictConcurrency`
-  experimental flag, as in both seeds.
+- Swift settings: `BankaiCore` and `BankaiApple` keep the Swift 5 language mode with the
+  `StrictConcurrency` experimental flag, as in both seeds. `BankaiUDF` and its tests,
+  new here, compile in the Swift 6 language mode.
 - Platforms: the manifest lists tvOS and watchOS for the whole package, as the seeds did,
   but `BankaiApple` doesn't build for them, and neither did its seed: the files involved
   are unchanged from it (UIKit colours and `UIDevice` those platforms lack, and an AppKit
   import outside macOS). The README's platform table says so; `BankaiCore` and
   `BankaiUDF` build for every listed platform.
+
+## Moving from the standalone seed package
+
+`AnyPublisher.create(_:)` in `TimedData.swift` is the one seeded API whose behaviour
+changed. The seed started the collector from `handleEvents(receiveSubscription:)` and
+sent into one `PassthroughSubject` shared by every subscriber. As a result it delivered
+nothing a collector sent synchronously, not even the completion; it dropped any value
+sent while the subscriber had no demand; a second subscriber saw the first one's
+events; and the `send` closure was non-escaping, so a collector couldn't keep it to send
+later. Now:
+
+- each subscriber gets its own subscription and its own run of the collector, started
+  once it is attached;
+- values are buffered and released strictly by demand, in order, and a completion or
+  failure follows the values sent before it;
+- `send` is `@escaping`, so a collector can send later and from any thread (closure
+  collectors compile unchanged; a collector passed as a function reference needs its
+  parameter marked `@escaping`);
+- nothing reaches the subscriber after a cancel or after the completion, and the
+  collector's `AnyCancellable` is cancelled exactly once: on cancel, or right after the
+  completion is delivered. The seed cancelled it only on cancel, so a cancellation
+  handler with side effects now also runs when the stream completes.
+
+## BankaiUDF: deliberate differences from Kotlin and TypeScript
+
+The three stores share one design (`createStore`, middleware, thunks, sequential
+`combineReducers`); these differences are deliberate.
+
+| Topic | Kotlin (`android/BankaiUDF`) | TypeScript (`js/src/udf`) | Swift (`BankaiUDF`) |
+| --- | --- | --- | --- |
+| Action type | Untyped `Store<State>`; `asTyped()` wraps it in a `TypedStore<State, Action>` | `Store<S, A = unknown>` | `Store<State, Action>`, with `AnyStore<State>` for untyped actions |
+| Built-in `INIT` / `REPLACE` with typed actions | Reach the reducer, since actions are `Any`; a `typedReducer` skips them | Cast to `A` and handed to the reducer, whatever `A` is | Reach the reducer only when `Action` can hold them (`Any`, or a protocol `ActionTypes` conforms to); middleware always sees them |
+| An action of another type at the end of the chain | Not possible (untyped) | Not checked | Throws `StoreError.unexpectedAction` |
+| Reading state during a reduce | Throws | Throws | Permitted, never throws: returns the pre-reduce state |
+| (Un)subscribing during a reduce | Throws | Throws | Permitted, never throws: takes effect from the next dispatch |
+| Dispatch from a reducer | Allowed (the guard is disabled), so the nested result is overwritten | Throws | Throws `StoreError.dispatchWhileReducing` |
+| `replaceReducer` from a reducer | Swaps, then dispatches | Swaps, then throws | Throws before swapping, so nothing changes |
+| What a middleware receives | The `Store` | The `Store` | A `MiddlewareAPI` (dispatch and state), as in Redux; it doesn't keep the store alive and throws `storeReleased` after it |
+| Replacing dispatch | `dispatch` is a public `var` | `dispatch` is an assignable property | Not possible; an enhancer returns `Store(_:wrappingDispatch:)` |
+| `REPLACE` | Dispatched past the middleware | Through the middleware chain | Through the middleware chain |
+| Thunks | A bare function `Thunk<State>` | A bare function | A `Thunk<State, Action>` value with a typed `ThunkDispatch`; one for another `State` isn't run and throws `nonPlainAction` |
+| Misuse | `IllegalStateException` / `IllegalArgumentException` | `Error` / `TypeError` | A thrown `StoreError`; on the store only `dispatch`, `replaceReducer` and `createStore` throw |
+| `combineReducers` | In sequence | In sequence | In sequence (all three differ from redux.js's keyed form) |
+| Threading | `createSameThreadEnforcedStore` checks at run time | Single-threaded | Not `Sendable`; the Swift 6 compiler confines it to one isolation domain |
 
 ## Not seeded
 
