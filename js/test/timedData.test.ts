@@ -244,6 +244,43 @@ describe.each(timedStreams)("%s ending while a next() is pending", (_name, open)
     expect(armed.size).toBe(0);
   });
 
+  it("return() before the first next() never arms a timer", async () => {
+    const { scheduler, armed } = heldScheduler();
+    const stream = open(scheduler);
+    expect(await stream.return()).toEqual({ done: true, value: undefined });
+    expect(await stream.next()).toEqual({ done: true, value: undefined });
+    expect(armed.size).toBe(0);
+  });
+
+  it("break in a for-await loop leaves no timer scheduled", async () => {
+    let now = 0;
+    const armed = new Map<() => void, number>();
+    const scheduler: TimerScheduler = {
+      now: () => now,
+      schedule: (callback, delayMs) => {
+        armed.set(callback, now + delayMs);
+        return () => armed.delete(callback);
+      },
+    };
+    const fireNext = (): void => {
+      const [callback, at] = [...armed][0]!;
+      armed.delete(callback);
+      now = at;
+      callback();
+    };
+    const loop = (async () => {
+      let seen = 0;
+      for await (const _ of open(scheduler)) if (++seen === 2) break;
+      return seen;
+    })();
+    await peek(Promise.resolve());
+    fireNext();
+    await peek(Promise.resolve());
+    fireNext();
+    expect(await loop).toBe(2);
+    expect(armed.size).toBe(0);
+  });
+
   it("throw() rejects at once with the given error and leaves no timer scheduled", async () => {
     const { scheduler, armed } = heldScheduler();
     const stream = open(scheduler);

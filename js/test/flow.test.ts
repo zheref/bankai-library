@@ -349,6 +349,18 @@ describe("createFlow — Kotlin createFlow / Swift AnyPublisher.create", () => {
       expect(rethrown).toEqual([boom]);
     });
 
+    it("never throws into the producer's send({ type: 'failure' }), and still delivers the failure", async () => {
+      const boom = new Error("teardown");
+      const failure = new Error("producer failed");
+      const { state, collector } = throwingTeardown(boom);
+      const flow = createFlow(collector);
+      const pending = flow.next();
+      expect(() => state.send!({ type: "failure", error: failure })).not.toThrow();
+      await expect(pending).rejects.toBe(failure);
+      await tick();
+      expect(rethrown).toEqual([boom]);
+    });
+
     it("never throws into the abort dispatch, and still ends iteration", async () => {
       const boom = new Error("teardown");
       const { collector } = throwingTeardown(boom);
@@ -380,6 +392,33 @@ describe("createFlow — Kotlin createFlow / Swift AnyPublisher.create", () => {
       const pending = flow.next();
       expect(await peek(flow.return())).toEqual(["fulfilled", { done: true, value: undefined }]);
       expect(await pending).toEqual({ done: true, value: undefined });
+      expect(rethrown).toEqual([boom]);
+    });
+
+    it("rejects the consumer's throw() with its own error, and reports the teardown's asynchronously", async () => {
+      const boom = new Error("teardown");
+      const reason = new Error("consumer gave up");
+      const { collector } = throwingTeardown(boom);
+      const flow = createFlow(collector);
+      const pending = flow.next();
+      expect(await peek(flow.throw(reason))).toEqual(["rejected", reason]);
+      expect(await pending).toEqual({ done: true, value: undefined });
+      expect(rethrown).toEqual([boom]);
+    });
+
+    it("tears down once and reports once when a for-await loop breaks", async () => {
+      const boom = new Error("teardown");
+      let tornDown = 0;
+      const flow = createFlow<number>((send) => {
+        send({ type: "value", value: 1 });
+        return () => {
+          tornDown += 1;
+          throw boom;
+        };
+      });
+      for await (const _ of flow) break;
+      await tick();
+      expect(tornDown).toBe(1);
       expect(rethrown).toEqual([boom]);
     });
 
