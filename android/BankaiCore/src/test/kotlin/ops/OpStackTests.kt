@@ -2,11 +2,14 @@ package ops
 
 import io.zheref.bankai.core.ops.Op
 import io.zheref.bankai.core.ops.OpError
+import io.zheref.bankai.core.ops.OpException
 import io.zheref.bankai.core.ops.OpStack
 import io.zheref.bankai.core.ops.OpStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -36,13 +39,30 @@ class OpStackTests {
     }
 
     @Test
-    fun testOpErrorIsAThrowableComparedByValue() {
-        val error: Throwable = OpError("offline")
+    fun testOpErrorIsAPlainValueComparedByValue() {
+        val error: Any = OpError("offline")
 
-        assertEquals("offline", error.message)
+        assertFalse(error is Throwable) // no stack trace held in state
+        assertEquals("offline", OpError("offline").message)
         assertEquals(OpError("offline"), error)
         assertFalse(OpError("offline").recoverable)
         assertTrue(OpError("offline") != OpError("offline", recoverable = true))
+    }
+
+    @Test
+    fun testOpErrorConvertsToAndFromThrowables() {
+        val error = OpError("offline", recoverable = true)
+        val exception = error.toException()
+
+        assertIs<OpException>(exception)
+        assertEquals("offline", exception.message)
+        assertEquals(error, exception.error)
+        assertFailsWith<OpException> { throw error.toException() }
+
+        assertEquals(OpError("disk full"), OpError.from(IllegalStateException("disk full")))
+        assertEquals(OpError("disk full", recoverable = true), OpError.from(IllegalStateException("disk full"), recoverable = true))
+        assertEquals(OpError("java.lang.IllegalStateException"), OpError.from(IllegalStateException()))
+        assertEquals(error, OpError.from(exception, recoverable = true))
     }
 
     @Test

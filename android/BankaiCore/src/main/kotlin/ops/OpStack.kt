@@ -3,12 +3,37 @@ package io.zheref.bankai.core.ops
 /**
  * Why an operation failed, and whether the caller can recover from it.
  *
- * Compared by value ([message] and [recoverable]), like the Swift original.
+ * A plain value, compared by [message] and [recoverable] like the Swift original. It is
+ * deliberately not a [Throwable]: it lives in [OpStatus.Failed], and so in Redux states
+ * and `StateFlow`s, where a stack trace has no place. Build one from a caught throwable
+ * with [from], and turn one into something to throw with [toException].
+ *
+ * @property message What went wrong, as shown in [OpStack.failureMessages].
+ * @property recoverable Whether the caller can recover, e.g. by retrying.
  */
 public data class OpError(
-    override val message: String,
+    val message: String,
     val recoverable: Boolean = false,
-) : Exception(message)
+) {
+    /** An [OpException] carrying this error, for code that expects to throw. */
+    public fun toException(): OpException = OpException(this)
+
+    public companion object {
+        /**
+         * An error with [throwable]'s message (its `toString()` when it has none). The
+         * throwable itself, and its stack trace, are not kept.
+         */
+        public fun from(throwable: Throwable, recoverable: Boolean = false): OpError =
+            OpError(throwable.message ?: throwable.toString(), recoverable)
+    }
+}
+
+/**
+ * An exception carrying an [OpError]; see [OpError.toException].
+ *
+ * @property error The error this exception carries.
+ */
+public class OpException(public val error: OpError) : Exception(error.message)
 
 /**
  * Where an [Op] is in its lifecycle.

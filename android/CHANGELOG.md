@@ -14,7 +14,9 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
   in PROVENANCE.md):
   - Feature flags: `FeatureFlag`, `FeatureFlagState`, `FeatureFlagAssignment`,
     `FeatureFlagService`, `InMemoryFeatureFlagService`.
-  - `OpStack`, `Op`, `OpStatus`, `OpError`; `ListGroup` and `Printable`.
+  - `OpStack`, `Op`, `OpStatus`, `OpError` (a plain value, not a `Throwable`, with
+    `OpError.from(throwable)` and `toException()` → `OpException`); `ListGroup` and
+    `Printable`.
   - `Instant.startOfDay`, `businessStartOfDay`, `Instant.todayAt`, `isWithinLast`,
     `isWithinNext`, `oneDayOut`, `hoursUponDay`, `minutesUponDay`, `digitalTime`;
     `Duration.readable`, `digitalDuration` (a negative duration reads as one `-` before

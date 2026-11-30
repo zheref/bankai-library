@@ -100,6 +100,12 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   `completed`, `failed`; `appending`, `removingAt`, `replacing`), so they fit a Redux state
   or a `StateFlow`. `FeatureFlagAssignment.state` is a `val` too. `ListGroup` uses Kotlin's
   `size` and `isEmpty()` for Swift's `count` and `isEmpty`.
+- **`OpError` is a plain value, not a `Throwable`.** Swift's `OpError` is a struct
+  conforming to `Error` and TypeScript's extends `Error`; on the JVM that would put an
+  exception, with its captured stack trace, inside `OpStatus.Failed` and so inside
+  states. Here it is a data class (`message`, `recoverable`) compared by value, with
+  `OpError.from(throwable)` to build one from a caught throwable's message and
+  `toException()` returning an `OpException` that carries it, for code that throws.
 - **`Printable` is optional for `ListGroup` keys.** Kotlin can't make `String` conform to an
   interface, so a `ListGroup` accepts any key and names the group with
   `printableDescription` when the key is `Printable`, `toString()` otherwise.

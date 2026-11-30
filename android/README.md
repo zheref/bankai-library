@@ -30,7 +30,7 @@ Add the repository the release was published to (see *Publishing* below).
 | Package (`io.zheref.bankai.core.…`) | Contents |
 | --- | --- |
 | `flags` | `FeatureFlag`, `FeatureFlagState`, `FeatureFlagAssignment`, the `FeatureFlagService` interface and `InMemoryFeatureFlagService`. |
-| `ops` | `Op`, `OpStatus`, `OpError` and `OpStack`: an immutable stack of operations that counts progress, collects failure messages and resets once everything resolves. |
+| `ops` | `Op`, `OpStatus`, `OpError` and `OpStack`: an immutable stack of operations that counts progress, collects failure messages and resets once everything resolves. `OpError` is a plain value (message, `recoverable`), never a `Throwable` in state; `OpError.from(throwable)` builds one and `toException()` gives an `OpException` to throw. |
 | `repository` | `Repository` over a `LocalDataSource` and any number of `RemoteDataSource`s. `fetch` delivers the local snapshot, then one snapshot per remote merged by `Traceable.updatedAt`, through a one-shot `RepositoryFlow`: `onLocal`/`onRemote`/`onFailure`/`onCompletion` + `run(scope)`, or `snapshots()` as a `Flow`. `save` stores, then pushes. Failures are `RepoSyncError`. |
 | `parity` | `Instant` helpers (`startOfDay`, `endOfDay`, `businessStartOfDay`, `Instant.todayAt`, `isWithinLast`/`isWithinNext`, `oneDayOut`, `hoursUponDay`, `minutesUponDay`, `digitalTime`, …), each taking a `TimeZone` and, where it reads the clock, a `kotlin.time.Clock`. `Duration.readable()`, `digitalDuration()` and `inWhole(CalendarUnit)`. `ZBinding`, `Result` and the `Z…` typealiases. |
 | `utils` | `ListGroup` and `Printable`; `listMixing`, `plusElementsOf`, `List.first(n)`, `Iterable.bisect`; `Int.seconds`/`minutes`/`weeks`/`months`/`years`; `camelCase`; thread helpers. |
