@@ -1,6 +1,7 @@
 {
   "name": "@zheref/bankai-core",
   "version": "0.1.0",
+  "private": true,
   "description": "Bankai library for JavaScript/TypeScript: local-first repositories, feature flags, grouped lists, op tracking, time helpers and a Redux-style UDF store.",
   "license": "MIT",
   "author": "Sergio Daniel Lozano",

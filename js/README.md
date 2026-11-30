@@ -8,6 +8,11 @@ runtime dependencies.
 npm install @zheref/bankai-core
 ```
 
+> **The package name is provisional.** `@zheref/bankai-core` is a placeholder until the
+> maintainer picks the published name (the alternatives on the table are `@zheref/bankai`
+> and `@zheref/bankai-library`). Until then `package.json` carries `"private": true`, so
+> `npm publish` refuses; nothing is on the registry yet.
+
 ## What's in it
 
 | Import | Contents |
@@ -43,7 +48,8 @@ const store = createStore(reducer, initialState, applyMiddleware(createThunkMidd
 - Releases are tagged `js/vX.Y.Z`. The prefix keeps the tag out of the bare `X.Y.Z`
   namespace SwiftPM uses for the Apple package, so each stack versions independently.
 - Publishing is `npm publish` from `js/` (it runs typecheck, tests and the build first). It
-  needs the `@zheref` npm scope, and it happens only on the maintainer's go.
+  needs the `@zheref` npm scope, and it happens only on the maintainer's go. The first
+  publish also needs the name settled and `"private": true` removed from `package.json`.
 - Changes are recorded in [CHANGELOG.md](CHANGELOG.md).
 
 ## Develop
