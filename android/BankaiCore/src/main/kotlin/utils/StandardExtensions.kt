@@ -17,6 +17,21 @@ public val Int.seconds get(): Duration {
     return this.toDuration(DurationUnit.SECONDS)
 }
 
+/** [this] weeks of 7 days. */
+public val Int.weeks get(): Duration {
+    return (this * 7).toDuration(DurationUnit.DAYS)
+}
+
+/** [this] months of 30 days, as in the Swift and TypeScript packages. */
+public val Int.months get(): Duration {
+    return (this * 30).toDuration(DurationUnit.DAYS)
+}
+
+/** [this] years of 365 days, as in the Swift and TypeScript packages. */
+public val Int.years get(): Duration {
+    return (this * 365).toDuration(DurationUnit.DAYS)
+}
+
 public fun Instant.toLocalDate(timezone: TimeZone = TimeZone.currentSystemDefault()): LocalDate {
     return toLocalDateTime(timezone).date
 }
