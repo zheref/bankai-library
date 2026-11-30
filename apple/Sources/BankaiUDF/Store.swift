@@ -105,8 +105,12 @@ public final class Store<State, Action> {
 
     /// Replaces the reducer and dispatches ``ActionTypes/replace`` through the
     /// middleware chain.
+    ///
+    /// The swap happens before the dispatch and is not undone: when dispatching
+    /// ``ActionTypes/replace`` throws, the new reducer stays installed, and the state is
+    /// whatever that failed dispatch left.
     /// - Throws: ``StoreError/dispatchWhileReducing`` when called from a reducer, before
-    ///   anything is swapped, and anything the reducer or a middleware throws for
+    ///   anything is swapped, and anything the new reducer or a middleware throws for
     ///   ``ActionTypes/replace``.
     public func replaceReducer(_ next: @escaping Reducer<State, Action>) throws {
         try core.replaceReducer(next)

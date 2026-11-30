@@ -223,6 +223,33 @@ struct CreateStoreTests {
         #expect(store.state.log == ["@@bankai/INIT", "@@bankai/REPLACE"])
     }
 
+    @Test("when dispatching REPLACE throws, the new reducer stays installed")
+    func replaceReducerThatThrows() throws {
+        let store: AnyStore<Int> = try createStore({ state, _ in state + 1 }, 0)
+        #expect(throws: Boom()) {
+            try store.replaceReducer { state, action in
+                if action is ActionTypes { throw Boom() }
+                return state + 10
+            }
+        }
+        #expect(store.state == 1)
+        try store.dispatch("tick")
+        #expect(store.state == 11)
+
+        var failReplace = true
+        let refuser = middleware { (_: MiddlewareAPI<Counter>, next, action) in
+            if failReplace, action as? ActionTypes == .replace { throw Boom() }
+            return try next(action)
+        }
+        let typed = try createStore(typedCounter, Counter(), applyMiddleware(refuser))
+        #expect(throws: Boom()) {
+            try typed.replaceReducer { state, _ in Counter(count: state.count - 1) }
+        }
+        failReplace = false
+        try typed.dispatch(.reset)
+        #expect(typed.state.count == -1)
+    }
+
     @Test("dispatch returns the action it was given")
     func dispatchReturnsAction() throws {
         let store: AnyStore<Counter> = try createStore(counter, Counter())
