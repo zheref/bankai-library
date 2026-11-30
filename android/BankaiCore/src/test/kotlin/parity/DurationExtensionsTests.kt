@@ -11,9 +11,12 @@ import io.zheref.bankai.core.utils.weeks
 import io.zheref.bankai.core.utils.years
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.DurationUnit
+import kotlin.time.toDuration
 
 class DurationExtensionsTests {
 
@@ -86,5 +89,32 @@ class DurationExtensionsTests {
         assertEquals("02:02:05", (2.hours + 125.seconds).digitalDuration(includingSeconds = true))
         assertEquals("59:59", (1.hours - 1.seconds).digitalDuration(includingSeconds = true))
     }
+
+    // Ported from js/test/core.test.ts: a sign before the clock of the absolute value.
+    @Test
+    fun testDigitalDurationOfANegativeDuration() {
+        assertEquals("-01:05", (-65).seconds.digitalDuration())
+        assertEquals("-00:59", (-59.9).asSeconds().digitalDuration())
+        assertEquals("-02:02", (-(2.hours + 125.seconds)).digitalDuration())
+        assertEquals("-02:02:05", (-(2.hours + 125.seconds)).digitalDuration(includingSeconds = true))
+        assertEquals("00:00", (-0.4).asSeconds().digitalDuration()) // nothing left to sign
+        assertEquals("00:00", (-0.0).asSeconds().digitalDuration())
+    }
+
+    // Ported from js/test/core.test.ts: a sign before the reading of the absolute value.
+    @Test
+    fun testReadableOfANegativeDuration() {
+        assertEquals("-1 second", (-1).seconds.readable())
+        assertEquals("-42 seconds", (-42).seconds.readable())
+        assertEquals("-1 minute", (-65).seconds.readable())
+        assertEquals("-4 months", (-20).weeks.readable())
+        assertEquals("-180 minutes", (-3).hours.readable(unit = CalendarUnit.MINUTE))
+        assertEquals("-1 minute", (-90).seconds.readable(unit = CalendarUnit.MINUTE)) // rounded toward zero
+        assertEquals("-5min", (-5).minutes.readable(abbreviated = true))
+        assertEquals("0 seconds", (-0.5).asSeconds().readable()) // nothing left to sign
+        assertEquals("0 seconds", (-0.0).asSeconds().readable())
+    }
+
+    private fun Double.asSeconds(): Duration = toDuration(DurationUnit.SECONDS)
 
 }

@@ -106,7 +106,10 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   `CalendarUnit` stands in for `Calendar.Component`.
 - **TypeScript fixes kept:** `readable()` pluralises with `count != 1` ("0 seconds"),
   abbreviates minutes and seconds as `min`/`sec`, and uses 30/365-day bucket edges, so it
-  never reads "0 months" or "0 years". In the repository, `onlyLocally` skips the remotes,
+  never reads "0 months" or "0 years". A negative duration reads as one `-` before the
+  reading of its absolute value, and only when the count is above 0 (`readable()` →
+  "-1 minute", `digitalDuration()` → "-01:05"), where a sign on every field ("-1:-5") used
+  to leak through. In the repository, `onlyLocally` skips the remotes,
   a repository without remotes completes, a failed retrieve or pull stops the fetch,
   `save` honours `attemptPush`, the local source's list is never mutated, and a flow has
   one consumer (a second `run`/`snapshots`/collection throws).

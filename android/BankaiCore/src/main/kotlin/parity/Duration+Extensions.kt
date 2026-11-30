@@ -34,30 +34,45 @@ public fun Duration.inWhole(unit: CalendarUnit): Long =
  * Without [unit], the largest unit that fits is chosen: seconds under a minute, minutes
  * under an hour, hours under a day, days under a week, weeks under a month (30 days),
  * months under a year (365 days), then years. The count is rounded down.
+ *
+ * A negative duration reads as `"-"` before the reading of its absolute value, so the
+ * unit and count are chosen exactly as for the positive duration and the count is
+ * rounded toward zero: `(-65).seconds.readable()` → `"-1 minute"`,
+ * `(-90).seconds.readable(CalendarUnit.MINUTE)` → `"-1 minute"`. A duration whose count
+ * rounds to 0 carries no sign: half a second either way reads `"0 seconds"`. This is the
+ * TypeScript package's behaviour.
  */
 public fun Duration.readable(unit: CalendarUnit? = null, abbreviated: Boolean = false): String {
-    val chosen = unit ?: CalendarUnit.entries.last { it == CalendarUnit.SECOND || this >= it.asDuration() }
-    val count = inWhole(chosen)
+    val magnitude = absoluteValue
+    val chosen = unit ?: CalendarUnit.entries.last { it == CalendarUnit.SECOND || magnitude >= it.asDuration() }
+    val count = magnitude.inWhole(chosen)
+    val sign = if (isNegative() && count > 0) "-" else ""
     return when {
-        abbreviated -> "$count${chosen.abbreviation}"
-        count == 1L -> "$count ${chosen.singular}"
-        else -> "$count ${chosen.singular}s"
+        abbreviated -> "$sign$count${chosen.abbreviation}"
+        count == 1L -> "$sign$count ${chosen.singular}"
+        else -> "$sign$count ${chosen.singular}s"
     }
 }
 
 /**
  * A clock-style duration: `"HH:MM"` (or `"HH:MM:SS"` when [includingSeconds]) when it
  * has whole hours, otherwise `"MM:SS"`. Fractions of a second are dropped.
+ *
+ * A negative duration is `"-"` before the clock of its absolute value:
+ * `(-65).seconds.digitalDuration()` → `"-01:05"`. A duration under one second in
+ * magnitude carries no sign: it reads `"00:00"`. This is the TypeScript package's
+ * behaviour.
  */
 public fun Duration.digitalDuration(includingSeconds: Boolean = false): String {
-    val total = inWholeSeconds
+    val total = absoluteValue.inWholeSeconds
+    val sign = if (isNegative() && total > 0) "-" else ""
     val hours = total / 3_600
     val minutes = (total % 3_600) / 60
     val seconds = total % 60
     return when {
-        hours > 0 && includingSeconds -> "${hours.twoDigits()}:${minutes.twoDigits()}:${seconds.twoDigits()}"
-        hours > 0 -> "${hours.twoDigits()}:${minutes.twoDigits()}"
-        else -> "${minutes.twoDigits()}:${seconds.twoDigits()}"
+        hours > 0 && includingSeconds -> "$sign${hours.twoDigits()}:${minutes.twoDigits()}:${seconds.twoDigits()}"
+        hours > 0 -> "$sign${hours.twoDigits()}:${minutes.twoDigits()}"
+        else -> "$sign${minutes.twoDigits()}:${seconds.twoDigits()}"
     }
 }
 

@@ -17,7 +17,8 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
   - `OpStack`, `Op`, `OpStatus`, `OpError`; `ListGroup` and `Printable`.
   - `Instant.startOfDay`, `businessStartOfDay`, `Instant.todayAt`, `isWithinLast`,
     `isWithinNext`, `oneDayOut`, `hoursUponDay`, `minutesUponDay`, `digitalTime`;
-    `Duration.readable`, `digitalDuration`, `inWhole` with `CalendarUnit`;
+    `Duration.readable`, `digitalDuration` (a negative duration reads as one `-` before
+    its absolute value, as in TypeScript), `inWhole` with `CalendarUnit`;
     `Int.weeks`, `Int.months`, `Int.years`; `List.first(n)`, `Iterable.bisect` and
     `Bisection`.
   - `Repository`, `RepositoryFlow`, `RepoSnapshot`, `RepoSyncError`, `SnapshotReceiver`
