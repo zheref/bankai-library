@@ -8,6 +8,7 @@
  * end the stream at once, whatever is pending.
  */
 
+import { host } from "./runtime.js";
 import type { AbortSignalLike } from "./timedData.js";
 
 /**
@@ -46,7 +47,10 @@ export interface StreamSink<T> {
 export interface StreamProducer {
   /** A consumer waits and nothing is buffered. Called once per waiting `next()`. */
   demand?(): void;
-  /** The stream ended, for any reason. Called once, synchronously. */
+  /**
+   * The stream ended, for any reason. Called once, synchronously. If it throws, the error
+   * is re-thrown asynchronously (reported as uncaught) and the stream still ends.
+   */
   close?(): void;
 }
 
@@ -67,8 +71,20 @@ interface Waiter<T> {
 const finished = (): IteratorReturnResult<void> => ({ done: true, value: undefined });
 
 /**
+ * Reports an error nobody can be handed synchronously — a producer's teardown that throws,
+ * or a producer that throws after the stream ended — by re-throwing it from a microtask, so
+ * the host reports it as uncaught. The same convention as `RepositoryFlow`'s handlers.
+ */
+const rethrowAsync = (error: unknown): void => {
+  host.queueMicrotask(() => {
+    throw error;
+  });
+};
+
+/**
  * Builds a stream whose producer starts on the first `next()`. `start` receives the sink
- * and returns the producer's hooks; a `start` that throws fails the stream.
+ * and returns the producer's hooks. A `start` that throws fails the stream; one that throws
+ * after it already ended the stream has its error re-thrown asynchronously instead.
  */
 export function createStream<T>(
   start: (sink: StreamSink<T>) => StreamProducer | void,
@@ -91,7 +107,12 @@ export function createStream<T>(
     // `start` returns, once its hooks are known.
     if (closed || starting) return;
     closed = true;
-    producer?.close?.();
+    try {
+      producer?.close?.();
+    } catch (error) {
+      // Never into the producer's `send`, the abort dispatch or the consumer's `return()`.
+      rethrowAsync(error);
+    }
   };
 
   /** Settles one request with the ending: a failure is delivered once, then `done`. */
@@ -151,7 +172,7 @@ export function createStream<T>(
     try {
       producer = start(sink) ?? undefined;
     } catch (error) {
-      end({ failed: true, error });
+      if (!end({ failed: true, error })) rethrowAsync(error);
     } finally {
       starting = false;
     }

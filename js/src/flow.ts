@@ -55,6 +55,13 @@ export interface CreateFlowOptions {
  *   producer: that `next()` settles with `{ done: true }`. A teardown returned after the
  *   producer already ended the flow runs as soon as `collector` returns. Every event sent
  *   after the end is dropped.
+ * - **Errors.** A `collector` that throws before the flow ended fails the flow: the error
+ *   is thrown from the iteration after the values already buffered. A `collector` that
+ *   throws after it already sent `complete` or `failure` leaves that ending as it was
+ *   delivered. A teardown that throws never throws into the producer's `send`, the abort
+ *   dispatch or the consumer's `return()`, and the flow still ends. Either error is
+ *   re-thrown asynchronously, so the host reports it as uncaught — as `RepositoryFlow`
+ *   does with a handler that throws.
  *
  * ```ts
  * const clicks = createFlow<MouseEvent>((send) => {

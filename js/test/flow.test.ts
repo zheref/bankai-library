@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AbortSignalLike, type FlowEmitter, createFlow } from "../src/index.js";
 
 async function drain<T>(stream: AsyncIterable<T>): Promise<T[]> {
@@ -301,6 +301,112 @@ describe("createFlow — Kotlin createFlow / Swift AnyPublisher.create", () => {
       expect(await flow.next()).toEqual({ done: false, value: 1 });
       await flow.return();
       expect(await flow.next()).toEqual({ done: true, value: undefined });
+    });
+  });
+
+  describe("when a teardown or a finished collector throws", () => {
+    const realQueueMicrotask = globalThis.queueMicrotask;
+    let rethrown: unknown[] = [];
+
+    beforeEach(() => {
+      rethrown = [];
+      // Capture what the flow re-throws asynchronously instead of letting it reach the
+      // runner as an uncaught exception — the same convention as RepositoryFlow's handlers.
+      vi.spyOn(globalThis, "queueMicrotask").mockImplementation((callback) =>
+        realQueueMicrotask(() => {
+          try {
+            callback();
+          } catch (error) {
+            rethrown.push(error);
+          }
+        }),
+      );
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const throwingTeardown = (error: Error) => {
+      const state: { send?: FlowEmitter<number> } = {};
+      const collector = (send: FlowEmitter<number>) => {
+        state.send = send;
+        return () => {
+          throw error;
+        };
+      };
+      return { state, collector };
+    };
+
+    it("never throws into the producer's send({ type: 'complete' }), and still ends iteration", async () => {
+      const boom = new Error("teardown");
+      const { state, collector } = throwingTeardown(boom);
+      const flow = createFlow(collector);
+      const pending = flow.next();
+      expect(() => state.send!({ type: "complete" })).not.toThrow();
+      expect(await pending).toEqual({ done: true, value: undefined });
+      await tick();
+      expect(rethrown).toEqual([boom]);
+    });
+
+    it("never throws into the abort dispatch, and still ends iteration", async () => {
+      const boom = new Error("teardown");
+      const { collector } = throwingTeardown(boom);
+      const signal = new HandSignal();
+      const flow = createFlow(collector, { signal });
+      const pending = flow.next();
+      expect(() => signal.abort()).not.toThrow();
+      expect(await pending).toEqual({ done: true, value: undefined });
+      await tick();
+      expect(rethrown).toEqual([boom]);
+    });
+
+    it("reports it asynchronously when a real AbortController aborts", async () => {
+      const boom = new Error("teardown");
+      const { collector } = throwingTeardown(boom);
+      const controller = new AbortController();
+      const flow = createFlow(collector, { signal: controller.signal });
+      const pending = flow.next();
+      controller.abort();
+      expect(await pending).toEqual({ done: true, value: undefined });
+      await tick();
+      expect(rethrown).toEqual([boom]);
+    });
+
+    it("never rejects the consumer's return(), and reports the error asynchronously", async () => {
+      const boom = new Error("teardown");
+      const { collector } = throwingTeardown(boom);
+      const flow = createFlow(collector);
+      const pending = flow.next();
+      expect(await peek(flow.return())).toEqual(["fulfilled", { done: true, value: undefined }]);
+      expect(await pending).toEqual({ done: true, value: undefined });
+      expect(rethrown).toEqual([boom]);
+    });
+
+    it("reports a teardown that throws once the collector returns after completing", async () => {
+      const boom = new Error("teardown");
+      const flow = createFlow<number>((send) => {
+        send({ type: "value", value: 1 });
+        send({ type: "complete" });
+        return () => {
+          throw boom;
+        };
+      });
+      expect(await drain(flow)).toEqual([1]);
+      await tick();
+      expect(rethrown).toEqual([boom]);
+    });
+
+    it("reports a collector that throws after it completed, keeping the completion", async () => {
+      const late = new Error("after complete");
+      const flow = createFlow<number>((send) => {
+        send({ type: "value", value: 1 });
+        send({ type: "complete" });
+        throw late;
+      });
+      expect(await drain(flow)).toEqual([1]);
+      await tick();
+      expect(rethrown).toEqual([late]);
     });
   });
 });
