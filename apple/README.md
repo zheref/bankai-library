@@ -4,7 +4,10 @@ Three library products from one package:
 
 - **`BankaiCore`**: platform-agnostic Swift primitives. `Repository` /
   `RepositoryFlow` (local-first with remote reconciliation), `FeatureFlag*`, `ListGroup`,
-  `OpStack`, time and date helpers, and the type-erased Combine schedulers.
+  `OpStack`, time and date helpers, the type-erased Combine schedulers, string helpers
+  (`camelCase()`, `String.random(length:)`), collection helpers (`listMixing`,
+  `plusElements(of:)`, `subscript(safe:)`, `first(_:)`, `bisect(given:)`) and `ZBinding`,
+  a get/set pair that doesn't depend on SwiftUI.
 - **`BankaiApple`**: SwiftUI building blocks on top of it. `StyleTheme` / `Palette` /
   `DesignLanguage`, `SettingsCard`, `SettingsElement`, `SymbolIcon`, view modifiers,
   navigation helpers and `OSEnv`.

@@ -14,3 +14,7 @@ semantic versions.
   `typedReducer`, `createThunkMiddleware` / `Thunk`), ported from
   `android/BankaiUDF/.../redux/*.kt` with `js/src/udf/index.ts`'s semantics. Misuse throws
   `StoreError`, a reducer may not dispatch, and the store is not `Sendable`.
+- `BankaiCore` parity helpers that the Kotlin and TypeScript packages already had:
+  `String.camelCase()`, `String.random(length:)` (with a `using:` generator overload),
+  `listMixing(_:...)`, `Array.plusElements(of:)` and `ZBinding` (`init(get:set:)`,
+  `.create(_:)`, `.constant(_:)`, `current`).

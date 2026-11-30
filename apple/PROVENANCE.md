@@ -14,6 +14,9 @@ Modules added after the seed, each ported from a sibling package in this reposit
 | Module | Ported from | Notes |
 | --- | --- | --- |
 | `BankaiUDF` (`apple/Sources/BankaiUDF/*.swift`) | `android/BankaiUDF/src/main/kotlin/redux/*.kt`, with the semantics and tests of `js/src/udf/index.ts` and `js/test/udf.test.ts` | Adapted MIT code (ReduxKotlin, redux.js); see [NOTICE.md](NOTICE.md). |
+| `String.camelCase()`, `String.random(length:)` (`apple/Sources/BankaiCore/String+Extensions.swift`) | `android/BankaiCore/src/main/kotlin/utils/Strings.kt`, `js/src/strings.ts` | Default length 11, as in both. |
+| `listMixing`, `Array.plusElements(of:)` (`apple/Sources/BankaiCore/Collections+Extensions.swift`) | `android/BankaiCore/src/main/kotlin/utils/Collections.kt`, `js/src/collections.ts` | Kotlin's `plusElementsOf(list)` is spelled `plusElements(of:)`. |
+| `ZBinding` (`apple/Sources/BankaiCore/ZBinding.swift`) | `android/BankaiCore/src/main/kotlin/parity/Standard.kt`, `js/src/binding.ts` | Keeps the Kotlin name so it never collides with `SwiftUI.Binding`. |
 
 Both standalone repositories were extracted from the polyglot
 [zheref/Bankai](https://github.com/zheref/Bankai) monorepo (`Swift/BankaiCore`,
