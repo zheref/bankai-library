@@ -28,17 +28,18 @@ public final class Store<State> {
 
     private let readState: () throws -> State
     private let addSubscriber: (@escaping StoreSubscriber) throws -> StoreSubscription
-    let swapReducer: (@escaping Reducer<State>) -> Void
+    let swapReducer: (@escaping Reducer<State>) throws -> Void
 
     /// Creates a store from its four operations. ``createStore(_:_:_:)`` is the usual way
     /// to get one; this initializer lets a custom enhancer decorate an existing store.
-    /// - Parameter replaceReducer: Swaps the reducer only. ``replaceReducer(_:)`` then
-    ///   dispatches ``ActionTypes/replace`` through ``dispatcher``.
+    /// - Parameter replaceReducer: Swaps the reducer only, or throws without swapping
+    ///   (for instance while a reducer runs). ``replaceReducer(_:)`` then dispatches
+    ///   ``ActionTypes/replace`` through ``dispatcher``.
     public init(
         getState: @escaping () throws -> State,
         dispatch: @escaping Dispatcher,
         subscribe: @escaping (@escaping StoreSubscriber) throws -> StoreSubscription,
-        replaceReducer: @escaping (@escaping Reducer<State>) -> Void
+        replaceReducer: @escaping (@escaping Reducer<State>) throws -> Void
     ) {
         self.readState = getState
         self.dispatcher = dispatch
@@ -79,8 +80,11 @@ public final class Store<State> {
     }
 
     /// Replaces the reducer and dispatches ``ActionTypes/replace`` through ``dispatcher``.
+    /// - Throws: ``StoreError/dispatchWhileReducing`` when called from a reducer, before
+    ///   anything is swapped, and anything the reducer or a middleware throws for
+    ///   ``ActionTypes/replace``.
     public func replaceReducer(_ next: @escaping Reducer<State>) throws {
-        swapReducer(next)
+        try swapReducer(next)
         try dispatch(ActionTypes.replace)
     }
 
@@ -101,7 +105,8 @@ public final class Store<State> {
                 return try self.subscribe(listener)
             },
             replaceReducer: { [weak self] next in
-                self?.swapReducer(next)
+                guard let self else { throw StoreError.storeReleased }
+                try self.swapReducer(next)
             }
         )
     }
@@ -135,7 +140,7 @@ public func createStore<State>(
         getState: core.getState,
         dispatch: core.dispatch,
         subscribe: core.subscribe,
-        replaceReducer: { [core] next in core.reducer = next }
+        replaceReducer: core.replaceReducer
     )
     try store.dispatch(ActionTypes.initialize)
     return store
@@ -143,7 +148,7 @@ public func createStore<State>(
 
 /// The mutable heart of a store created by ``createStore(_:_:_:)``.
 private final class StoreCore<State> {
-    var reducer: Reducer<State>
+    private var reducer: Reducer<State>
     private var state: State
     private var listeners: [(id: Int, listener: StoreSubscriber)] = []
     private var nextListenerID = 0
@@ -152,6 +157,13 @@ private final class StoreCore<State> {
     init(reducer: @escaping Reducer<State>, state: State) {
         self.reducer = reducer
         self.state = state
+    }
+
+    /// Swaps the reducer, unless a reducer is running: checked before swapping, so a
+    /// refused call leaves the current reducer in place.
+    func replaceReducer(_ next: @escaping Reducer<State>) throws {
+        guard !isDispatching else { throw StoreError.dispatchWhileReducing }
+        reducer = next
     }
 
     func getState() throws -> State {

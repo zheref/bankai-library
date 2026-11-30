@@ -126,6 +126,18 @@ struct CreateStoreTests {
         #expect(try store.state.log == ["@@bankai/INIT", "@@bankai/REPLACE"])
     }
 
+    @Test("refuses replaceReducer from inside a reducer and keeps the old reducer")
+    func refusesReplaceReducerFromReducer() throws {
+        var store: Store<Int>?
+        store = try createStore({ state, action in
+            if action as? String == "swap" { try store?.replaceReducer { _, _ in -1 } }
+            return state + 1
+        }, 0)
+        #expect(throws: StoreError.dispatchWhileReducing) { try store?.dispatch("swap") }
+        try store?.dispatch("tick")
+        #expect(try store?.state == 2)
+    }
+
     @Test("dispatch returns the action it was given")
     func dispatchReturnsAction() throws {
         let store = try createStore(counter, Counter())
