@@ -15,7 +15,7 @@ public sealed class ZEvent<out T, out E: Throwable> {
 public typealias ZSubjectOf<T> = MutableSharedFlow<T>
 /** Emits [value] into this subject, suspending while its buffer is full (see [MutableSharedFlow.emit]). */
 public suspend fun <T> ZSubjectOf<T>.send(value: T): Unit = emit(value)
-typealias ZFlowOf<T> = Flow<T>
+public typealias ZFlowOf<T> = Flow<T>
 
 public fun <T, E: Throwable> createFlow(collector: suspend ((ZEvent<T, E>) -> Unit) -> Job): ZFlowOf<T> = callbackFlow {
     val job = collector { event ->

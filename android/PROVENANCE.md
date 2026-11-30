@@ -43,6 +43,12 @@ package's scope and stay in zheref/Bankai.
   types appear in public signatures (`asLocalTime(): LocalTime`, `createFlow(…): Flow<T>`),
   so as `runtime`-scope POM dependencies a consumer couldn't compile calls to them. The
   `includeBuild` setup had hidden that.
+- **Strict explicit-API mode** (`explicitApi()`) for both modules. The seed's implicitly
+  public declarations (`listMixing`, `plusElementsOf`, `ZBinding`, `ZFlowOf`, BankaiUDF's
+  `main()`, and the `Int.minutes`-style and `aDayOut` properties' inferred types) were
+  made explicit as they were: nothing was narrowed, so the public surface is the seed's.
+  The binary-compatibility validator is deliberately not added yet; it comes with the
+  release that cuts the first tag, when there is a baseline to check against.
 - Added `maven-publish` with sources and javadoc jars and POM metadata (description,
   MIT, SCM). Every published jar carries the repository `LICENSE` and this package's
   `NOTICE.md` in `META-INF/`. Remote publishing needs an explicit `-PpublishRemote=true`.

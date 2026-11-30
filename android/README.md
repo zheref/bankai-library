@@ -83,5 +83,9 @@ cd android
 ./gradlew publishToMavenLocal    # inspect the artifacts in ~/.m2
 ```
 
+Both modules compile in Kotlin's strict explicit-API mode: a new public declaration
+must say `public` (or be `internal`/`private`), so nothing joins the published API by
+default.
+
 Seed sources and every change made in the move: [PROVENANCE.md](PROVENANCE.md).
 Third-party notices: [NOTICE.md](NOTICE.md).

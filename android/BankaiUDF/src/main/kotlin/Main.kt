@@ -1,5 +1,5 @@
 package io.zheref.bankai.udf
 
-fun main() {
+public fun main() {
     println("Hello UDF!")
 }

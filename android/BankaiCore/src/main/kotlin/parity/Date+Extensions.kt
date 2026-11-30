@@ -31,7 +31,7 @@ public fun Instant.Companion.fromTimeComponents(
         .atTime(hour, min, sec)
         .toInstant(timeZone)
 
-public val Instant.aDayOut get(): Instant = this.plus(1.days)
+public val Instant.aDayOut: Instant get() = this.plus(1.days)
 
 public fun Instant.endOfDay(
     timeZone: TimeZone = TimeZone.currentSystemDefault()

@@ -41,6 +41,9 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
 - `kotlinx-coroutines-core` and `-test` move from 1.6.4 to 1.10.2 in both artifacts. The
   version is declared once (`coroutinesVersion` in `gradle.properties`), so the package
   carries one coroutines version. Consumers resolve at least 1.10.2.
+- Both modules compile in Kotlin's strict explicit-API mode (`explicitApi()`): every
+  public declaration states its visibility and type. The public surface is unchanged;
+  declarations the seed left implicitly public are now explicitly `public`.
 - Remote publishing is opt-in: the `GitHubPackages` repository is registered only with
   `-PpublishRemote=true` as well as `GITHUB_ACTOR` and `GITHUB_TOKEN`, so credentials in
   the environment no longer make `./gradlew publish` live. `publishToMavenLocal` is
