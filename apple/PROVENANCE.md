@@ -78,7 +78,7 @@ The three stores share one design (`createStore`, middleware, thunks, sequential
 
 | Topic | Kotlin (`android/BankaiUDF`) | TypeScript (`js/src/udf`) | Swift (`BankaiUDF`) |
 | --- | --- | --- | --- |
-| Action type | Untyped `Store<State>`; `asTyped()` wraps it in a `TypedStore<State, Action>` | `Store<S, A = unknown, D = Dispatcher<A>>`; the third parameter types a thunk-capable `dispatch` | `Store<State, Action>`, with `AnyStore<State>` for untyped actions |
+| Action type | Untyped `Store<State>`; `asTyped()` wraps it in a `TypedStore<State, Action>` | `Store<S, A = Action, D = Dispatcher<A>>`; the third parameter types a thunk-capable `dispatch` | `Store<State, Action>`, with `AnyStore<State>` for untyped actions |
 | Built-in `INIT` / `REPLACE` with typed actions | Reach the reducer, since actions are `Any`; a `typedReducer` skips them | Typed into every reducer: `Reducer<S, A>` takes `A \| InternalAction`, so a reducer has to handle them | Reach the reducer only when `Action` can hold them (`Any`, or a protocol `ActionTypes` conforms to). Middleware sees `REPLACE` but never `INIT`, which the bare store dispatches before the chain exists |
 | An action of another type at the end of the chain | Not possible (untyped) | Not checked | Throws `StoreError.unexpectedAction` |
 | Reading state during a reduce | Throws | Throws | Permitted, never throws: returns the pre-reduce state |
