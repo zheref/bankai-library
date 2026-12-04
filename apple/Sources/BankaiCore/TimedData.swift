@@ -98,8 +98,12 @@ private struct CollectorPublisher<Output, Failure: Error>: Publisher {
 ///
 /// Every piece of mutable state is guarded by `lock`, which is never held while calling
 /// out (to the subscriber or to the collector's cancellable), so a subscriber may request
-/// more demand or cancel from inside `receive(_:)`. `isDelivering` makes one caller at a
-/// time drain the buffer; a caller that finds a drain running leaves its work to it.
+/// more demand or cancel from inside `receive(_:)`. Nor is it held while releasing
+/// anything the caller supplied (the subscriber, a buffered or delivered value, a pending
+/// failure, the collector's cancellable): a region under the lock only moves those into
+/// locals, released after it unlocks, because their cleanup may send to or cancel this
+/// same subscription. `isDelivering` makes one caller at a time drain the buffer; a
+/// caller that finds a drain running leaves its work to it.
 private final class CollectorSubscription<Downstream: Subscriber>: Subscription, @unchecked Sendable {
     private let lock = NSLock()
     private var downstream: Downstream?
@@ -151,13 +155,16 @@ private final class CollectorSubscription<Downstream: Subscriber>: Subscription,
             return
         }
         isTerminated = true
-        downstream = nil
-        buffer.removeAll()
-        completion = nil
-        let cancellable = collectorCancellable
-        collectorCancellable = nil
+        let detached = (
+            downstream: downstream.take(),
+            buffer: buffer.takeAll(),
+            completion: completion.take(),
+            cancellable: collectorCancellable.take()
+        )
         lock.unlock()
-        cancellable?.cancel()
+        detached.cancellable?.cancel()
+        // Released here, after unlocking: their cleanup may reenter this subscription.
+        withExtendedLifetime(detached) {}
     }
 
     private func receive(_ event: ZEvent<Downstream.Input, Downstream.Failure>) {
@@ -180,6 +187,13 @@ private final class CollectorSubscription<Downstream: Subscriber>: Subscription,
         drain()
     }
 
+    /// What `drain` does next, decided under the lock and carried out after unlocking.
+    private enum Step {
+        case deliver(Downstream, Downstream.Input)
+        case complete(Downstream, Subscribers.Completion<Downstream.Failure>, AnyCancellable?)
+        case stop
+    }
+
     private func drain() {
         lock.lock()
         guard !isDelivering else {
@@ -187,29 +201,58 @@ private final class CollectorSubscription<Downstream: Subscriber>: Subscription,
             return
         }
         isDelivering = true
-        while let downstream {
-            if demand > .none, let value = buffer.popFirst() {
-                demand -= 1
-                lock.unlock()
-                let more = downstream.receive(value)
+        lock.unlock()
+
+        var more = Subscribers.Demand.none
+        while true {
+            // `step` holds the subscriber and the value; scoped to this block, they are
+            // released before the lock is taken again.
+            do {
                 lock.lock()
                 demand += more
-            } else if buffer.isEmpty, let completion {
-                self.completion = nil
-                self.downstream = nil
-                let cancellable = collectorCancellable
-                collectorCancellable = nil
-                isDelivering = false
+                let step = nextStep()
                 lock.unlock()
-                downstream.receive(completion: completion)
-                cancellable?.cancel()
-                return
-            } else {
-                break
+
+                switch step {
+                case .deliver(let downstream, let value):
+                    more = downstream.receive(value)
+                case .complete(let downstream, let completion, let cancellable):
+                    downstream.receive(completion: completion)
+                    cancellable?.cancel()
+                    return
+                case .stop:
+                    return
+                }
             }
         }
+    }
+
+    /// Takes the next step off the state. Call with `lock` held; it clears `isDelivering`
+    /// when the drain ends. It only moves objects out, so nothing is released here.
+    private func nextStep() -> Step {
+        guard let downstream else {
+            isDelivering = false
+            return .stop
+        }
+        if demand > .none, let value = buffer.popFirst() {
+            demand -= 1
+            return .deliver(downstream, value)
+        }
+        if buffer.isEmpty, let completion = completion.take() {
+            self.downstream = nil
+            isDelivering = false
+            return .complete(downstream, completion, collectorCancellable.take())
+        }
         isDelivering = false
-        lock.unlock()
+        return .stop
+    }
+}
+
+private extension Optional {
+    /// Returns the value and leaves `nil` behind, without releasing it.
+    mutating func take() -> Wrapped? {
+        defer { self = nil }
+        return self
     }
 }
 
@@ -243,9 +286,11 @@ private struct FIFOBuffer<Element> {
         return element
     }
 
-    mutating func removeAll() {
-        storage.removeAll()
-        head = 0
+    /// Returns the queue and leaves an empty one behind, so its elements are released
+    /// wherever the caller drops the result.
+    mutating func takeAll() -> FIFOBuffer {
+        defer { self = FIFOBuffer() }
+        return self
     }
 }
 

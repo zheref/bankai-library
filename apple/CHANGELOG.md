@@ -40,4 +40,7 @@ semantic versions.
   cancel (except, for a cancel from another thread, a delivery already under way), and
   the collector's `AnyCancellable` is cancelled exactly once, on cancel or after the
   completion. The collector's `send` parameter is now `@escaping`, so a collector can
-  send later or from another thread; before, only synchronous sends compiled.
+  send later or from another thread; before, only synchronous sends compiled. The
+  subscription releases the subscriber, buffered and delivered values and a pending
+  failure only outside its lock, so their cleanup may send to or cancel the same
+  subscription without deadlocking.

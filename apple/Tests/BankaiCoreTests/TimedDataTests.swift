@@ -239,6 +239,136 @@ struct TimedDataTests {
     }
 }
 
+/// `create`'s subscription releases what it holds only after unlocking, so an object whose
+/// cleanup sends to the same subscription cannot deadlock on its nonrecursive lock. Each
+/// scenario runs on its own thread with a deadline: a regression fails the test instead of
+/// hanging the suite (the stuck thread is abandoned).
+@Suite("create releases what it holds outside its lock")
+struct TimedDataReentrancyTests {
+
+    @Test("cancelling releases buffered values outside the lock: an AnyCancellable output that sends on cancel")
+    func cancelReleasesBufferedValues() {
+        #expect(finishes {
+            var subscription: Subscription?
+            let publisher: AnyPublisher<AnyCancellable, Never> = .create { send in
+                send(.value(AnyCancellable { send(.complete) }))
+                return AnyCancellable {}
+            }
+            publisher.subscribe(AnySubscriber(
+                receiveSubscription: { subscription = $0 },
+                receiveValue: { _ in .none },
+                receiveCompletion: { _ in }
+            ))
+            subscription?.cancel()
+        })
+    }
+
+    @Test("cancelling releases a pending failure outside the lock")
+    func cancelReleasesPendingFailure() {
+        #expect(finishes {
+            var subscription: Subscription?
+            let publisher: AnyPublisher<Int, ReentrantFailure> = .create { send in
+                send(.value(1))
+                send(.failure(ReentrantFailure { send(.value(2)) }))
+                return AnyCancellable {}
+            }
+            publisher.subscribe(AnySubscriber(
+                receiveSubscription: { subscription = $0 },
+                receiveValue: { _ in .none },
+                receiveCompletion: { _ in }
+            ))
+            subscription?.cancel()
+        })
+    }
+
+    @Test("cancelling releases the subscriber outside the lock")
+    func cancelReleasesSubscriber() {
+        #expect(finishes {
+            var subscription: Subscription?
+            var send: ((ZEvent<Int, Never>) -> Void)?
+            let publisher: AnyPublisher<Int, Never> = .create { collectorSend in
+                send = collectorSend
+                return AnyCancellable {}
+            }
+            // Only the subscriber holds the token.
+            publisher.subscribe(AnySubscriber(
+                receiveSubscription: { subscription = $0 },
+                receiveValue: { [token = OnDeinit { send?(.value(1)) }] _ in
+                    withExtendedLifetime(token) { .none }
+                },
+                receiveCompletion: { _ in }
+            ))
+            subscription?.cancel()
+        })
+    }
+
+    @Test("a delivered value the subscriber does not keep is released outside the lock")
+    func deliveryReleasesValue() {
+        var received = 0
+        var finished = false
+        #expect(finishes {
+            let publisher: AnyPublisher<AnyCancellable, Never> = .create { send in
+                send(.value(AnyCancellable { send(.complete) }))
+                return AnyCancellable {}
+            }
+            publisher.subscribe(AnySubscriber(
+                receiveSubscription: { $0.request(.unlimited) },
+                receiveValue: { _ in received += 1; return .none },
+                receiveCompletion: { _ in finished = true }
+            ))
+        })
+        #expect(received == 1)
+        #expect(finished)
+    }
+
+    @Test("a subscriber that cancels from receive(_:) is released outside the lock")
+    func cancelFromReceiveReleasesSubscriber() {
+        #expect(finishes {
+            var send: ((ZEvent<Int, Never>) -> Void)?
+            let publisher: AnyPublisher<Int, Never> = .create { collectorSend in
+                send = collectorSend
+                return AnyCancellable {}
+            }
+            var subscription: Subscription?
+            // Only the subscriber holds the token.
+            publisher.subscribe(AnySubscriber(
+                receiveSubscription: { subscription = $0; $0.request(.unlimited) },
+                receiveValue: { [token = OnDeinit { send?(.value(2)) }] _ in
+                    withExtendedLifetime(token) { subscription?.cancel() }
+                    subscription = nil
+                    return .none
+                },
+                receiveCompletion: { _ in }
+            ))
+            send?(.value(1))
+        })
+    }
+}
+
+/// Whether `body`, run on a thread of its own, returns within `timeout`.
+private func finishes(within timeout: TimeInterval = 5, _ body: @escaping () -> Void) -> Bool {
+    let done = DispatchSemaphore(value: 0)
+    Thread {
+        body()
+        done.signal()
+    }.start()
+    return done.wait(timeout: .now() + timeout) == .success
+}
+
+/// Runs `action` when it is released.
+private final class OnDeinit {
+    private let action: () -> Void
+    init(_ action: @escaping () -> Void) { self.action = action }
+    deinit { action() }
+}
+
+/// A failure whose release runs `action`.
+private final class ReentrantFailure: Error {
+    private let action: () -> Void
+    init(_ action: @escaping () -> Void) { self.action = action }
+    deinit { action() }
+}
+
 /// A subscriber that requests demand by hand and records what it receives.
 private final class DemandRecorder<Input: Equatable, Failure: Error>: Subscriber, @unchecked Sendable {
     enum Event: Equatable {
