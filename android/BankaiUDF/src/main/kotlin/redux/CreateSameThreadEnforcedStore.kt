@@ -48,7 +48,8 @@ public fun <State> createSameThreadEnforcedStore(
 }
 
 /**
- * Wraps this store so that each of its functions calls [checkSameThread] first. A
+ * Wraps this store so that each of its functions, and each unsubscribe function that
+ * `subscribe` returns, calls [checkSameThread] first. A
  * dispatcher assigned to the wrapper's `dispatch` (as `applyMiddleware` does) is wrapped
  * the same way, so the composed middleware chain is checked before it runs.
  */
@@ -75,7 +76,13 @@ private fun <State> Store<State>.checkedBy(checkSameThread: () -> Unit): Store<S
 
         override val subscribe: (StoreSubscriber) -> StoreSubscription = { storeSubscriber ->
             checkSameThread()
-            base.subscribe(storeSubscriber)
+            val unsubscribe = base.subscribe(storeSubscriber)
+            // Unsubscribing mutates the same listener lists, so it is checked as well.
+            val checkedUnsubscribe: StoreSubscription = {
+                checkSameThread()
+                unsubscribe()
+            }
+            checkedUnsubscribe
         }
 
         override val replaceReducer: (Reducer<State>) -> Unit = { reducer ->

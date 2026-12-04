@@ -110,4 +110,37 @@ class SameThreadEnforcementTests {
         }
         assertNull(failure)
     }
+
+    @Test
+    fun unsubscribingFromAnotherThreadIsRefused() {
+        val store = createSameThreadEnforcedStore(counter, 0)
+        var calls = 0
+        val unsubscribe = store.subscribe { calls++ }
+
+        // Used to run unchecked and mutate the listener list from the other thread.
+        assertIs<IllegalStateException>(onThread { unsubscribe() })
+
+        store.dispatch(Increment)
+        assertEquals(1, calls, "the refused unsubscribe must leave the listener registered")
+
+        unsubscribe()
+        store.dispatch(Increment)
+        assertEquals(1, calls, "unsubscribing on the creating thread still works")
+    }
+
+    @Test
+    fun unsubscribingAMiddlewareSubscriptionFromAnotherThreadIsRefused() {
+        var captured: Store<Int>? = null
+        val capture: Middleware<Int> = { store ->
+            captured = store
+            { next -> { action -> next(action) } }
+        }
+        val store = createSameThreadEnforcedStore(counter, 0, applyMiddleware(capture))
+        var calls = 0
+        val unsubscribe = assertNotNull(captured).subscribe { calls++ }
+
+        assertIs<IllegalStateException>(onThread { unsubscribe() })
+        store.dispatch(Increment)
+        assertEquals(1, calls)
+    }
 }
