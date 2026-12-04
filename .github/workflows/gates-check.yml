@@ -1,9 +1,9 @@
 name: gates-check
 
-# Validates nen/gates.json. Read-only: no secrets, no publish or release step.
-# No path filter on purpose: a check that does not report on some pull requests
-# leaves those with an empty check rollup, which nen's readiness gate reads as
-# not-ready.
+# Validates nen/gates.json with nen's own loader (pinned release v0.31.0).
+# Read-only: no secrets, no publish or release step. No path filter on
+# purpose: a check that does not report on some pull requests leaves those
+# with an empty check rollup, which nen's readiness gate reads as not-ready.
 on:
   pull_request:
 
@@ -14,10 +14,36 @@ jobs:
   gates-check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      NEN_VERSION: v0.31.0
+      # SHA-256 of nen-linux-x64 in the v0.31.0 release (also listed in that
+      # release's SHA256SUMS). Pinned here so a swapped asset fails the job.
+      NEN_SHA256: 242cf2d0c1dd49844fbccfde4769151b361341de6a8143f5952c6e1217da8d46
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: nen/gates.json parses as JSON
+      - name: Install nen v0.31.0 (SHA-256 pinned)
         run: |
-          python3 -I -c "import json; json.load(open('nen/gates.json')); print('nen/gates.json is valid JSON')"
+          curl -fsSL -o "$RUNNER_TEMP/nen" \
+            "https://github.com/zheref/nen/releases/download/${NEN_VERSION}/nen-linux-x64"
+          echo "${NEN_SHA256}  $RUNNER_TEMP/nen" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/nen"
+      - name: nen validates nen/gates.json
+        # `nen schema check` also reports on the other nen/ files and exits 1
+        # while nen/labels.json and nen/repos.json are absent. Run it on a
+        # temporary copy holding only nen/gates.json and judge nen's own
+        # verdict row for that file, not the exit code.
+        run: |
+          # nen/gates.json must be a regular tracked file, never a link.
+          mode="$(git ls-files -s nen/gates.json | cut -d' ' -f1)"
+          if [ "$mode" != "100644" ] || [ ! -f nen/gates.json ] || [ -L nen/gates.json ]; then
+            echo "::error file=nen/gates.json::nen/gates.json must be a regular tracked file (git mode 100644, not a symlink); found mode '${mode:-untracked}'"
+            exit 1
+          fi
+          scratch="$(mktemp -d)"
+          mkdir "$scratch/nen"
+          cp -P nen/gates.json "$scratch/nen/gates.json"
+          "$RUNNER_TEMP/nen" schema check --repo "$scratch" --json > "$RUNNER_TEMP/nen-check.json" || true
+          jq -r '.checks[] | select(.file == "nen/gates.json") | "nen/gates.json: " + (if .ok then "ok" else "FAIL" end) + " - " + .detail' "$RUNNER_TEMP/nen-check.json"
+          jq -e '[.checks[] | select(.file == "nen/gates.json")] | length == 1 and all(.ok)' "$RUNNER_TEMP/nen-check.json" > /dev/null
