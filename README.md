@@ -7,7 +7,7 @@ supported stack** from a single public monorepo:
 | --- | --- | --- | --- | --- |
 | Apple (SwiftPM) | `BankaiCore`, `BankaiApple` products | `Package.swift`, `apple/` | `X.Y.Z` (bare semver — SwiftPM's requirement) | `.package(url: "https://github.com/zheref/bankai-library", from: "X.Y.Z")` |
 | Android / JVM (Gradle, Maven) | `io.zheref.bankai.core:BankaiCore`, `io.zheref.bankai.udf:BankaiUDF` | `android/` | `android/vX.Y.Z` | Maven coordinates at that version |
-| JavaScript / TypeScript (npm) | `@zheref/bankai-core` | `js/` | `js/vX.Y.Z` | `npm install @zheref/bankai-core@X.Y.Z` |
+| JavaScript / TypeScript (npm) | Name pending (see `js/README.md`) | `js/` | `js/vX.Y.Z` | `npm install <package>@X.Y.Z` |
 
 Each package is versioned and tagged **independently**: a release of one stack never
 moves another stack's version. SwiftPM resolves only bare semantic-version tags, so the

@@ -1,28 +1,27 @@
 # Bankai Library — JavaScript / TypeScript (npm)
 
-`@zheref/bankai-core` holds the same primitives as the Swift and Kotlin packages, for any
+This package holds the same primitives as the Swift and Kotlin packages, for any
 ES2022 runtime (Node 20+, modern browsers). It's ESM only, ships typings, and has no
 runtime dependencies.
 
-> **Provisional name, not yet published.** `@zheref/bankai-core` is a placeholder until
-> the maintainer picks the published name (the alternatives on the table are
-> `@zheref/bankai` and `@zheref/bankai-library`). Until then `package.json` carries
-> `"private": true`, so `npm publish` refuses; nothing is on the registry yet, and the
-> command below will not work until the first release.
+> **Name pending, not published.** The package has no published name yet. `package.json`
+> carries the generic placeholder `package-name-pending` and `"private": true`, so
+> `npm publish` refuses and nothing is on the registry. The maintainer picks the name;
+> `<package>` below stands for it, and the command will not work until the first release.
 
 ```sh
-npm install @zheref/bankai-core
+npm install <package>
 ```
 
 ## What's in it
 
 | Import | Contents |
 | --- | --- |
-| `@zheref/bankai-core` | `Repository` / `RepositoryFlow` (local-first fetch, merging remote snapshots by `updatedAt`), `FeatureFlag` + `InMemoryFeatureFlagService`, `ListGroup`, `OpStack`, `Duration` / `readable` / date helpers, collection and string helpers, `Binding`. |
-| `@zheref/bankai-core/udf` | A Redux-style store: `createStore`, `applyMiddleware`, `combineReducers` (sequential), `compose`, `middleware`, `createThunkMiddleware` (typed `ThunkDispatch`), `isInternalAction`. |
+| `<package>` | `Repository` / `RepositoryFlow` (local-first fetch, merging remote snapshots by `updatedAt`), `FeatureFlag` + `InMemoryFeatureFlagService`, `ListGroup`, `OpStack`, `Duration` / `readable` / date helpers, collection and string helpers, `Binding`. |
+| `<package>/udf` | A Redux-style store: `createStore`, `applyMiddleware`, `combineReducers` (sequential), `compose`, `middleware`, `createThunkMiddleware` (typed `ThunkDispatch`), `isInternalAction`. |
 
 ```ts
-import { Repository, readable, Duration } from "@zheref/bankai-core";
+import { Repository, readable, Duration } from "<package>";
 
 const repository = new Repository(localSource).addRemote(apiSource);
 repository
@@ -44,7 +43,7 @@ import {
   createStore,
   createThunkMiddleware,
   isInternalAction,
-} from "@zheref/bankai-core/udf";
+} from "<package>/udf";
 
 type Deposit = { amount: number };
 
@@ -72,8 +71,8 @@ const total = bank.dispatch((dispatch, getState) => {
 - Releases are tagged `js/vX.Y.Z`. The prefix keeps the tag out of the bare `X.Y.Z`
   namespace SwiftPM uses for the Apple package, so each stack versions independently.
 - Publishing is `npm publish` from `js/` (it runs typecheck, tests and the build first). It
-  needs the `@zheref` npm scope, and it happens only on the maintainer's go. The first
-  publish also needs the name settled and `"private": true` removed from `package.json`.
+  happens only on the maintainer's go. The first publish needs the name settled in
+  `package.json` (and the rights to publish under it) and `"private": true` removed.
 - Changes are recorded in [CHANGELOG.md](CHANGELOG.md).
 
 ## Develop
