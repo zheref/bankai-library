@@ -2,7 +2,7 @@
  * Unidirectional data flow — TypeScript port of BankaiUDF (`redux/*.kt`), which is in
  * turn adapted from ReduxKotlin (MIT; see NOTICE.md).
  *
- * Imported as `@zheref/bankai-core/udf`.
+ * Imported as `<package>/udf`.
  */
 
 export type Action = unknown;

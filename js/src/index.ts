@@ -1,9 +1,9 @@
 /**
- * @zheref/bankai-core — the JavaScript/TypeScript package of the Bankai library.
+ * The JavaScript/TypeScript package of the Bankai library.
  *
  * Cross-stack primitives matching the Swift `BankaiCore` and the Kotlin `BankaiCore`.
  * The unidirectional-data-flow store matching Kotlin's `BankaiUDF` is imported
- * separately, from `@zheref/bankai-core/udf`.
+ * separately, from `<package>/udf`.
  */
 
 export * from "./binding.js";

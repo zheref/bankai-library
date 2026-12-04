@@ -1,12 +1,13 @@
 # Changelog — JavaScript / TypeScript package
 
-All notable changes to `@zheref/bankai-core`. Tags are `js/vX.Y.Z`.
+All notable changes to the JavaScript / TypeScript package (its published name is still
+open). Tags are `js/vX.Y.Z`.
 
 ## [Unreleased]
 
 ### Added
 
-- `@zheref/bankai-core`, a TypeScript port of BankaiCore (Swift, b056f5c) and
+- The package, a TypeScript port of BankaiCore (Swift, b056f5c) and
   BankaiCore/BankaiUDF (Kotlin, abe302d): repositories and flows, feature flags,
   grouped lists, op stacks, time/date, collection and string helpers, bindings, and the
   `/udf` store (see PROVENANCE.md). Proposed first release: `js/v0.1.0`.
@@ -16,8 +17,9 @@ All notable changes to `@zheref/bankai-core`. Tags are `js/vX.Y.Z`.
 - `createFlow`, ported from Kotlin's `createFlow` and Swift's `AnyPublisher.create`:
   turns a callback producer into a lazy async iterator, with a teardown that runs once
   when the flow ends, an optional bounded buffer and an `AbortSignal`.
-- The package name is a placeholder until the maintainer rules on it; `"private": true`
-  keeps `npm publish` from running under a provisional name.
+- The published name is open until the maintainer rules on it: `package.json` carries the
+  generic placeholder `package-name-pending`, and `"private": true` keeps `npm publish`
+  from running under it.
 
 ### Behaviour worth knowing in the first release
 
