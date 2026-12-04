@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   INIT,
   REPLACE,
+  type Middleware,
   type Reducer,
   type Thunk,
   applyMiddleware,
@@ -106,6 +107,40 @@ describe("applyMiddleware and thunks", () => {
     expect(extra).toBe("extra");
     expect(store.state.count).toBe(5);
     expect(seen).toEqual(["inc"]);
+  });
+
+  it("hands middleware a stable dispatch it can destructure and redispatch through", () => {
+    const echo: Middleware<Counter, CounterAction> =
+      ({ dispatch }) =>
+      (next) =>
+      (action) => {
+        const result = next(action);
+        if (typeof action === "object" && action.type === "inc" && action.by === 1) {
+          dispatch({ type: "inc", by: 10 });
+        }
+        return result;
+      };
+    const seen: number[] = [];
+    const logger = middleware<Counter, CounterAction>((_store, next, action) => {
+      if (typeof action === "object" && action.type === "inc") seen.push(action.by);
+      return next(action);
+    });
+    const store = createStore(counter, { count: 0, log: [] }, applyMiddleware(logger, echo));
+    store.dispatch({ type: "inc", by: 1 });
+    expect(store.state.count).toBe(11);
+    expect(seen).toEqual([1, 10]);
+  });
+
+  it("keeps the store's own INIT and REPLACE out of the middleware chain", () => {
+    const seen: unknown[] = [];
+    const spy = middleware<Counter, CounterAction>((_store, next, action) => {
+      seen.push(action);
+      return next(action);
+    });
+    const store = createStore(counter, { count: 0, log: [] }, applyMiddleware(spy));
+    store.replaceReducer(counter);
+    expect(store.state.log).toEqual(["@@bankai/INIT", "@@bankai/REPLACE"]);
+    expect(seen).toEqual([]);
   });
 
   it("refuses dispatch while middleware is being constructed", () => {

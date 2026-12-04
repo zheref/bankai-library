@@ -70,7 +70,11 @@ had a defect, the port fixes it rather than copy it:
 - **UDF store:** unsubscribing twice is a no-op (the Kotlin version fell through to
   `removeAt(-1)`). A reducer that dispatches now throws `Reducers may not dispatch
   actions.`, as redux.js and ReduxKotlin do. The Kotlin seed had that guard commented
-  out, and the nested dispatch's state was silently lost. `combineReducers` keeps BankaiUDF's *sequential* semantics, not
+  out, and the nested dispatch's state was silently lost. The store `applyMiddleware`
+  hands to middleware has a stable forwarding `dispatch`, as in redux.js; the Kotlin
+  seed passed the store whose `dispatch` it was about to overwrite, so a middleware that
+  captured `dispatch` while being constructed kept the throwing placeholder for good.
+  `combineReducers` keeps BankaiUDF's *sequential* semantics, not
   redux.js's keyed ones. The JVM-only pieces have no JS counterpart and weren't ported:
   `createSameThreadEnforcedStore`, thread utilities, the coroutine `createFlow`, the
   Combine schedulers and the deprecated aliases.

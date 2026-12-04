@@ -23,3 +23,9 @@ All notable changes to `@zheref/bankai-core`. Tags are `js/vX.Y.Z`.
 - `ListGroup.removeAt` throws a `RangeError` and leaves the group untouched for any index
   that isn't an in-bounds integer, `NaN` and fractions included (`splice` would otherwise
   truncate `0.5` or `NaN` to `0` and remove the first element).
+- `applyMiddleware` hands each middleware a store whose `dispatch` is a stable
+  forwarding function, as redux.js does, so a middleware written
+  `({ dispatch }) => next => action => …` can redispatch through the whole chain once
+  the store exists. Calling it while middleware is being constructed still throws. The
+  enhanced store is a new object; the store's own `INIT` and `REPLACE` go straight to
+  the reducer and never pass through middleware.

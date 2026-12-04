@@ -139,20 +139,32 @@ export function compose<T>(...functions: ((value: T) => T)[]): (value: T) => T {
 
 /**
  * A store enhancer that runs every dispatch through `middlewares`, first to last.
- * Middleware may not dispatch while it is being constructed.
+ *
+ * Each middleware receives a store whose `dispatch` is a stable forwarding function, as
+ * in redux.js: destructuring it (`({ dispatch }) => next => action => …`) is safe, and a
+ * dispatch made through it runs the whole chain. Calling it while the middleware is
+ * still being constructed throws, because the chain doesn't exist yet.
  */
 export function applyMiddleware<S, A = Action>(...middlewares: Middleware<S, A>[]): StoreEnhancer<S, A> {
   return (create) => (reducer, preloadedState) => {
     const store = create(reducer, preloadedState);
-    const originalDispatch = store.dispatch;
-    store.dispatch = () => {
+    let dispatch: Dispatcher<A> = () => {
       throw new Error(
         "Dispatching while constructing your middleware is not allowed. Other middleware would not be applied to this dispatch.",
       );
     };
-    const chain = middlewares.map((middleware) => middleware(store));
-    store.dispatch = compose(...chain)(originalDispatch);
-    return store;
+    const enhanced: Store<S, A> = {
+      getState: () => store.getState(),
+      dispatch: (action) => dispatch(action),
+      subscribe: (listener) => store.subscribe(listener),
+      replaceReducer: (next) => store.replaceReducer(next),
+      get state(): S {
+        return store.getState();
+      },
+    };
+    const chain = middlewares.map((middleware) => middleware(enhanced));
+    dispatch = compose(...chain)(store.dispatch);
+    return enhanced;
   };
 }
 
