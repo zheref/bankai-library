@@ -19,4 +19,5 @@ jobs:
         with:
           persist-credentials: false
       - name: nen/gates.json parses as JSON
-        run: python3 -I -c "import json,sys; json.load(open('nen/gates.json')); print('nen/gates.json: valid JSON')"
+        run: |
+          python3 -I -c "import json; json.load(open('nen/gates.json')); print('nen/gates.json is valid JSON')"
