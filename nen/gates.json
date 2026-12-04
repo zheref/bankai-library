@@ -31,7 +31,10 @@
     "labels": []
   },
   "checks": {
-    "$comment": "Empty on purpose: no check has been ruled out of the verdict, and main has no CI to rule on.",
+    "$comment": "Empty `excluded` on purpose: no check has been ruled out of the verdict. The one check this repository runs today is `gates-check` (.github/workflows/gates-check.yml, job `gates-check`, validates this file). nen 0.31 reads no required-checks key under `checks` (only `excluded`; any other key is refused), so the name is recorded in the `$`-prefixed annotation below, which nen preserves and never reads. The check itself is enforced by nen pr ready's CON-32(a): every reported check must be green at head, and an empty rollup fails. Whoever adds a build or test job brings its entry in the same PR.",
+    "$checks": [
+      "gates-check"
+    ],
     "excluded": []
   },
   "round_policy": {
