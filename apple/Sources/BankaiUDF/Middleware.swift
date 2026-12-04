@@ -47,8 +47,9 @@ public struct MiddlewareAPI<State> {
 
     /// Dispatches through the whole middleware chain, this middleware included.
     /// - Throws: ``StoreError/dispatchWhileConstructingMiddleware`` while the chain is
-    ///   built, ``StoreError/storeReleased`` once the store is gone, and anything the
-    ///   chain or the reducer throws.
+    ///   built, ``StoreError/storeReleased`` once the store is gone,
+    ///   ``StoreError/dispatchWhileReducing`` when called from a reducer (before any
+    ///   middleware runs), and anything the chain or the reducer throws.
     @discardableResult
     public func dispatch(_ action: Any) throws -> Any {
         try dispatchAction(action)
@@ -82,8 +83,9 @@ public func applyMiddleware<State, Action>(_ middlewares: [Middleware<State>]) -
             let chain = DispatchChain()
             let core = store.core
             let api = MiddlewareAPI<State>(
-                dispatch: { [weak chain] action in
-                    guard let chain else { throw StoreError.storeReleased }
+                dispatch: { [weak chain, weak core] action in
+                    guard let chain, let core else { throw StoreError.storeReleased }
+                    try core.ensureNotReducing()
                     return try chain.dispatch(action)
                 },
                 getState: { [weak core] in

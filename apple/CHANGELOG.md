@@ -19,8 +19,9 @@ semantic versions.
   state and (un)subscribing never throw and are allowed at any time (listeners are
   snapshotted when an action reaches the reducer, at the end of the middleware chain);
   `dispatch` and `replaceReducer` throw `StoreError` for misuse and refuse to run from a
-  reducer. The store is not `Sendable`, and the module compiles in the Swift 6 language
-  mode. The deliberate differences from Kotlin and TypeScript are listed in
+  reducer, through any entry into the middleware chain and before any middleware or
+  thunk runs. The store is not `Sendable`, and the module compiles in the Swift 6
+  language mode. The deliberate differences from Kotlin and TypeScript are listed in
   PROVENANCE.md.
 - `BankaiCore` parity helpers that the Kotlin and TypeScript packages already had:
   `String.camelCase()`, `String.random(length:)` (with a `using:` generator overload),

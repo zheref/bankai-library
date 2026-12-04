@@ -411,6 +411,52 @@ struct MiddlewareTests {
         #expect(store.state.count == 1)
     }
 
+    @Test("a reducer cannot dispatch through any entry into the chain: no middleware or thunk runs")
+    func refusesChainDispatchFromReducer() throws {
+        var api: MiddlewareAPI<Int>?
+        var thunkDispatch: ThunkDispatch<Int, Any>?
+        var store: AnyStore<Int>?
+        var thunkRan = false
+        var seen: [String] = []
+        let recorder = middleware { (received: MiddlewareAPI<Int>, next, action) in
+            api = received
+            seen.append(action is Thunk<Int, Any> ? "thunk" : "\(action)")
+            return try next(action)
+        }
+        let nested = Thunk<Int, Any> { _, _, _ in
+            thunkRan = true
+            return ()
+        }
+        store = try createStore({ (state: Int, action: Any) in
+            switch action as? String {
+            case "store thunk": try store?.dispatch(nested)
+            case "store action": try store?.dispatch("inner")
+            case "api thunk": try api?.dispatch(nested)
+            case "api action": try api?.dispatch("inner")
+            case "thunk dispatch thunk": try thunkDispatch?(nested)
+            case "thunk dispatch action": try thunkDispatch?("inner")
+            default: break
+            }
+            return state + 1
+        }, 0, applyMiddleware(recorder, createThunkMiddleware()))
+        try store?.dispatch(Thunk<Int, Any> { dispatch, _, _ in
+            thunkDispatch = dispatch
+            return ()
+        })
+
+        let routes = [
+            "store thunk", "store action", "api thunk", "api action",
+            "thunk dispatch thunk", "thunk dispatch action",
+        ]
+        for route in routes {
+            let before = try #require(store?.state)
+            #expect(throws: StoreError.dispatchWhileReducing, "\(route)") { try store?.dispatch(route) }
+            #expect(store?.state == before, "\(route)")
+        }
+        #expect(!thunkRan)
+        #expect(seen == ["thunk"] + routes)
+    }
+
     @Test("a store with middleware does not keep itself alive")
     func noRetainCycle() throws {
         weak var weakStore: AnyStore<Int>?

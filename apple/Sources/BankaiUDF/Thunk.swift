@@ -44,14 +44,16 @@ public struct ThunkDispatch<State, Action> {
     }
 
     /// Dispatches an action.
-    /// - Throws: ``StoreError/storeReleased`` once the store is gone, and anything the
-    ///   chain or the reducer throws.
+    /// - Throws: ``StoreError/storeReleased`` once the store is gone,
+    ///   ``StoreError/dispatchWhileReducing`` when called from a reducer (before any
+    ///   middleware runs), and anything the chain or the reducer throws.
     @discardableResult
     public func callAsFunction(_ action: Action) throws -> Any {
         try dispatcher(action)
     }
 
-    /// Dispatches another thunk.
+    /// Dispatches another thunk; it throws as dispatching an action does, and a thunk
+    /// refused from a reducer never runs.
     @discardableResult
     public func callAsFunction(_ thunk: Thunk<State, Action>) throws -> Any {
         try dispatcher(thunk)

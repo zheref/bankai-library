@@ -83,7 +83,7 @@ The three stores share one design (`createStore`, middleware, thunks, sequential
 | An action of another type at the end of the chain | Not possible (untyped) | Not checked | Throws `StoreError.unexpectedAction` |
 | Reading state during a reduce | Throws | Throws | Permitted, never throws: returns the pre-reduce state |
 | (Un)subscribing during a reduce | Throws | Throws | Permitted, never throws: takes effect from the next dispatch. Listeners are snapshotted when the action reaches the reducer, so a middleware that (un)subscribes before calling `next` changes who that same action notifies; a listener's own dispatch takes a fresh snapshot while the outer dispatch finishes its own |
-| Dispatch from a reducer | Allowed (the guard is disabled), so the nested result is overwritten | Throws | Throws `StoreError.dispatchWhileReducing` |
+| Dispatch from a reducer | Allowed (the guard is disabled), so the nested result is overwritten | Throws | Throws `StoreError.dispatchWhileReducing` before any middleware runs, through the store, a `MiddlewareAPI` or a thunk's `dispatch`, so a reducer can't start a thunk |
 | `replaceReducer` from a reducer | Swaps, then dispatches | Swaps, then throws | Throws before swapping, so nothing changes |
 | What a middleware receives | The `Store` | The `Store` | A `MiddlewareAPI` (dispatch and state), as in Redux; it doesn't keep the store alive and throws `storeReleased` after it |
 | Replacing dispatch | `dispatch` is a public `var` | `dispatch` is an assignable property | Not possible; an enhancer returns `Store(_:wrappingDispatch:)` |

@@ -110,8 +110,10 @@ store of its `State`.
   `body` shouldn't need a `try`.
 - **Throws:** `dispatch` and `replaceReducer`. A reducer or a middleware may throw; a
   reducer that throws leaves the state unchanged and notifies no listener. Calling either
-  from inside a reducer throws `StoreError.dispatchWhileReducing` and changes nothing. A
-  `Thunk` that no thunk middleware handled throws `StoreError.nonPlainAction`.
+  from inside a reducer throws `StoreError.dispatchWhileReducing` and changes nothing; so
+  does a dispatch through a `MiddlewareAPI` or a thunk's `dispatch`, and the refusal
+  comes before any middleware runs, so a reducer can't start a thunk. A `Thunk` that no
+  thunk middleware handled throws `StoreError.nonPlainAction`.
 - **`MiddlewareAPI` and a thunk's `dispatch` / `getState`** also throw
   `StoreError.storeReleased` once the store is gone, for instance in an async thunk that
   outlived its store.

@@ -29,7 +29,9 @@
 /// reduce, and a listener added or removed takes effect from the next dispatch. Only
 /// ``dispatch(_:)-(Action)`` and ``replaceReducer(_:)`` throw: a reducer or a middleware
 /// may throw, and they refuse to run from inside a reducer
-/// (``StoreError/dispatchWhileReducing``).
+/// (``StoreError/dispatchWhileReducing``). That refusal comes before any middleware runs,
+/// through every entry into the dispatch chain: this store's `dispatch`, a
+/// ``MiddlewareAPI``'s and a ``ThunkDispatch``, so a reducer cannot start a thunk either.
 public final class Store<State, Action> {
 
     /// The state, listeners and reducer, shared with every store that wraps this one.
@@ -69,21 +71,24 @@ public final class Store<State, Action> {
 
     /// Dispatches an action through the middleware chain to the reducer.
     /// - Returns: The action for a bare store, or what the middleware chain returns.
-    /// - Throws: ``StoreError/dispatchWhileReducing`` when called from a reducer, and
-    ///   anything the reducer or a middleware throws. A reducer that throws leaves the
-    ///   state unchanged and notifies no listener.
+    /// - Throws: ``StoreError/dispatchWhileReducing`` when called from a reducer, before
+    ///   any middleware runs, and anything the reducer or a middleware throws. A reducer
+    ///   that throws leaves the state unchanged and notifies no listener.
     @discardableResult
     public func dispatch(_ action: Action) throws -> Any {
-        try dispatcher(action)
+        try core.ensureNotReducing()
+        return try dispatcher(action)
     }
 
     /// Dispatches a ``Thunk``; the store needs ``createThunkMiddleware(extraArgument:)``.
     /// - Returns: What the thunk's body returns.
-    /// - Throws: ``StoreError/nonPlainAction`` when no thunk middleware handled it, and
-    ///   anything the thunk throws.
+    /// - Throws: ``StoreError/dispatchWhileReducing`` when called from a reducer, before
+    ///   any middleware or the thunk runs; ``StoreError/nonPlainAction`` when no thunk
+    ///   middleware handled it; and anything the thunk throws.
     @discardableResult
     public func dispatch(_ thunk: Thunk<State, Action>) throws -> Any {
-        try dispatcher(thunk)
+        try core.ensureNotReducing()
+        return try dispatcher(thunk)
     }
 
     /// Adds a change listener, called after every dispatch.
@@ -168,10 +173,16 @@ final class StoreCore<State, Action> {
         self.state = state
     }
 
+    /// Throws ``StoreError/dispatchWhileReducing`` while a reducer is running. Every
+    /// public entry into the dispatch chain calls it before any middleware runs.
+    func ensureNotReducing() throws {
+        guard !isDispatching else { throw StoreError.dispatchWhileReducing }
+    }
+
     /// Swaps the reducer, unless a reducer is running: checked before swapping, so a
     /// refused call leaves the current reducer in place.
     func replaceReducer(_ next: @escaping Reducer<State, Action>) throws {
-        guard !isDispatching else { throw StoreError.dispatchWhileReducing }
+        try ensureNotReducing()
         reducer = next
     }
 
@@ -192,8 +203,10 @@ final class StoreCore<State, Action> {
     func dispatch(_ action: Any) throws -> Any {
         guard isPlainAction(action) else { throw StoreError.nonPlainAction }
         // The Kotlin seed left this guard commented out, which lets a reducer's nested
-        // dispatch be silently overwritten by the outer reducer's result.
-        guard !isDispatching else { throw StoreError.dispatchWhileReducing }
+        // dispatch be silently overwritten by the outer reducer's result. The public
+        // entries check first, before any middleware; this one covers a dispatcher a
+        // middleware or an enhancer kept and called directly.
+        try ensureNotReducing()
 
         // Arrays are values: this is the snapshot later (un)subscriptions cannot touch.
         // It is taken here, at the end of the middleware chain and before the reducer
