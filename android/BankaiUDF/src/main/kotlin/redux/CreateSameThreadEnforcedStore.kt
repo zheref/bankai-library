@@ -18,7 +18,6 @@ public fun <State> createSameThreadEnforcedStore(
     preloadedState: State,
     enhancer: StoreEnhancer<State>? = null
 ): Store<State> {
-    val store = createStore(reducer, preloadedState, enhancer)
     val storeThreadName = stripCoroutineName(getThreadName())
     fun isSameThread() = stripCoroutineName(getThreadName()) == storeThreadName
     fun checkSameThread() = check(isSameThread()) {
@@ -30,26 +29,54 @@ public fun <State> createSameThreadEnforcedStore(
         """.trimMargin()
     }
 
+    // The enhancer builds on a store that is already checked, so the store it hands to
+    // middleware (and, through the thunk middleware, the dispatch and getState a thunk
+    // receives) refuses another thread too. The outer wrapper keeps every public call
+    // checked before any middleware runs, whatever store the enhancer returns.
+    val enhanced = if (enhancer == null) {
+        createStore(reducer, preloadedState)
+    } else {
+        enhancer { r, initialState, _ ->
+            createStore(r, initialState).checkedBy(::checkSameThread)
+        }(reducer, preloadedState, null)
+    }
+    return enhanced.checkedBy(::checkSameThread)
+}
+
+/**
+ * Wraps this store so that each of its functions calls [checkSameThread] first. A
+ * dispatcher assigned to the wrapper's `dispatch` (as `applyMiddleware` does) is wrapped
+ * the same way, so the composed middleware chain is checked before it runs.
+ */
+private fun <State> Store<State>.checkedBy(checkSameThread: () -> Unit): Store<State> {
+    val base = this
     return object : Store<State> {
-        override val store = this
-        override val getState = {
+        override val store: Store<State> = this
+
+        override val getState: GetState<State> = {
             checkSameThread()
-            store.getState()
+            base.getState()
         }
 
         override var dispatch: Dispatcher = { action ->
             checkSameThread()
-            store.dispatch(action)
+            base.dispatch(action)
+        }
+            set(value) {
+                field = { action ->
+                    checkSameThread()
+                    value(action)
+                }
+            }
+
+        override val subscribe: (StoreSubscriber) -> StoreSubscription = { storeSubscriber ->
+            checkSameThread()
+            base.subscribe(storeSubscriber)
         }
 
-        override val subscribe = { storeSubscriber: StoreSubscriber ->
+        override val replaceReducer: (Reducer<State>) -> Unit = { reducer ->
             checkSameThread()
-            store.subscribe(storeSubscriber)
-        }
-
-        override val replaceReducer = { reducer: Reducer<State> ->
-            checkSameThread()
-            store.replaceReducer(reducer)
+            base.replaceReducer(reducer)
         }
     }
 }
