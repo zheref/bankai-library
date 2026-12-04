@@ -35,7 +35,12 @@ export interface CreateFlowOptions {
    * `callbackFlow` channel.
    */
   bufferSize?: number;
-  /** Cancels the flow when aborted: buffered values are discarded and iteration ends quietly. */
+  /**
+   * Cancels the flow when aborted: buffered values are discarded and iteration ends quietly
+   * — also after the producer completed or failed, when the values it sent and its failure
+   * are still waiting for the consumer. The flow stops listening once nothing is left to
+   * deliver, or the consumer leaves.
+   */
   signal?: AbortSignalLike;
 }
 
@@ -54,7 +59,8 @@ export interface CreateFlowOptions {
  *   `return()` and `throw()` take effect at once, even while a `next()` waits on a silent
  *   producer: that `next()` settles with `{ done: true }`. A teardown returned after the
  *   producer already ended the flow runs as soon as `collector` returns. Every event sent
- *   after the end is dropped.
+ *   after the end is dropped. An abort after the producer ended still discards what it
+ *   left buffered, a failure included, and the next `next()` settles with `{ done: true }`.
  * - **Errors.** A `collector` that throws before the flow ended fails the flow: the error
  *   is thrown from the iteration after the values already buffered. A `collector` that
  *   throws after it already sent `complete` or `failure` leaves that ending as it was

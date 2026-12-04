@@ -31,6 +31,10 @@ All notable changes to `@zheref/bankai-core`. Tags are `js/vX.Y.Z`.
   `next()` settles with `{ done: true }`, the teardown runs or the timer is cancelled,
   and `throw(error)` then rejects with `error`. Overlapping `next()` calls settle in
   order. Code that annotated these results as `AsyncGenerator` should use the new type.
+- An `AbortSignal` passed to these streams ends them quietly even after the producer
+  completed or failed: values still buffered and a queued failure are discarded, and the
+  next `next()` settles with `{ done: true }`. The abort listener stays attached until
+  nothing is left to deliver or the consumer leaves, and is removed then.
 - A `createFlow` teardown that throws, and a collector that throws after it already
   ended the flow, are re-thrown asynchronously (reported as uncaught), as a
   `RepositoryFlow` handler that throws is; neither reaches the producer, the abort

@@ -57,7 +57,10 @@ export interface StreamProducer {
 export interface StreamOptions {
   /** How many values may wait for the consumer. Defaults to `Infinity`. */
   bufferSize?: number;
-  /** Ends the stream quietly when aborted, discarding buffered values. */
+  /**
+   * Ends the stream quietly when aborted, discarding buffered values and a queued failure —
+   * also after the producer ended. Its listener is removed once nothing is left to deliver.
+   */
   signal?: AbortSignalLike | undefined;
 }
 
@@ -101,9 +104,25 @@ export function createStream<T>(
   let closed = false;
   let ending: Ending | undefined;
   let producer: StreamProducer | undefined;
+  let listening = false;
 
-  const close = (): void => {
+  const release = (): void => {
+    if (!listening) return;
+    listening = false;
     signal?.removeEventListener("abort", onAbort);
+  };
+
+  /**
+   * The abort listener outlives the producer while anything remains to deliver — buffered
+   * values or a failure — so an abort still discards them. Once the stream has ended and
+   * only `{ done: true }` is left, an abort could change nothing, and the listener goes.
+   */
+  const releaseIfSpent = (): void => {
+    if (ending && !ending.failed && buffer.length === 0) release();
+  };
+
+  /** Stops the producer: runs its teardown, once. The abort listener is `release`'s. */
+  const close = (): void => {
     // A producer that ends the stream while it is still starting is closed as soon as
     // `start` returns, once its hooks are known.
     if (closed || starting) return;
@@ -122,6 +141,7 @@ export function createStream<T>(
       const { error } = ending;
       ending = { failed: false };
       waiter.reject(error);
+      releaseIfSpent();
     } else {
       waiter.resolve(finished());
     }
@@ -141,6 +161,7 @@ export function createStream<T>(
     flush();
     for (const waiter of waiters.splice(0)) deliverEnding(waiter);
     close();
+    releaseIfSpent();
     return true;
   };
 
@@ -167,19 +188,28 @@ export function createStream<T>(
     fail: (error) => end({ failed: true, error }),
   };
 
-  function onAbort(): void {
-    if (ending) return;
+  /**
+   * The consumer leaves, or the signal aborts: end quietly, whatever was buffered or still
+   * to be delivered — after the producer ended too.
+   */
+  const leave = (): void => {
+    started = true;
     buffer.length = 0;
-    end({ failed: false });
+    if (ending?.failed) ending = { failed: false };
+    if (!end({ failed: false })) close();
+    release();
+  };
+
+  function onAbort(): void {
+    leave();
   }
 
   const begin = (): void => {
     started = true;
-    if (signal?.aborted) {
-      end({ failed: false });
-      return;
+    if (signal) {
+      signal.addEventListener("abort", onAbort, { once: true });
+      listening = true;
     }
-    signal?.addEventListener("abort", onAbort, { once: true });
     starting = true;
     try {
       producer = start(sink) ?? undefined;
@@ -191,18 +221,16 @@ export function createStream<T>(
     if (ending) close();
   };
 
-  /** The consumer leaves: end quietly, whatever was buffered or still to be delivered. */
-  const leave = (): void => {
-    started = true;
-    buffer.length = 0;
-    if (ending?.failed) ending = { failed: false };
-    if (!end({ failed: false })) close();
-  };
-
   const iterator: CancellableAsyncIterator<T> = {
     next() {
+      // An aborted signal ends the stream before anything else is served — the producer is
+      // never started, and nothing buffered or queued is delivered — even when the abort
+      // listener has not run yet (another listener on the signal may call next() first).
+      if (signal?.aborted) leave();
       if (waiters.length === 0 && buffer.length > 0) {
-        return Promise.resolve({ done: false, value: buffer.shift() as T });
+        const value = buffer.shift() as T;
+        releaseIfSpent();
+        return Promise.resolve({ done: false, value });
       }
       return new Promise<IteratorResult<T, void>>((resolve, reject) => {
         const waiter: Waiter<T> = { resolve, reject };

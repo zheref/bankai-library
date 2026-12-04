@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type AbortSignalLike, type FlowEmitter, createFlow } from "../src/index.js";
+import { type AbortSignalLike, type FlowEmitter, type FlowEvent, createFlow } from "../src/index.js";
 
 async function drain<T>(stream: AsyncIterable<T>): Promise<T[]> {
   const values: T[] = [];
@@ -301,6 +301,98 @@ describe("createFlow — Kotlin createFlow / Swift AnyPublisher.create", () => {
       expect(await flow.next()).toEqual({ done: false, value: 1 });
       await flow.return();
       expect(await flow.next()).toEqual({ done: true, value: undefined });
+    });
+  });
+
+  describe("an abort after the producer ended, with values still buffered", () => {
+    /** A collector that sends 1, 2, 3 and then `ending` at once, counting teardowns. */
+    const endingAfterThree = (ending: FlowEvent<number>) => {
+      const state = { tornDown: 0 };
+      const collector = (send: FlowEmitter<number>) => {
+        for (const value of [1, 2, 3]) send({ type: "value", value });
+        send(ending);
+        return () => {
+          state.tornDown += 1;
+        };
+      };
+      return { state, collector };
+    };
+
+    it.each<[string, FlowEvent<number>]>([
+      ["complete", { type: "complete" }],
+      ["failure", { type: "failure", error: new Error("queued failure") }],
+    ])("ends the flow quietly after %s: no buffered value, no queued failure", async (_name, ending) => {
+      const { state, collector } = endingAfterThree(ending);
+      const signal = new HandSignal();
+      const flow = createFlow(collector, { signal });
+
+      expect(await flow.next()).toEqual({ done: false, value: 1 });
+      // The teardown ran when the producer ended, not later.
+      expect(state.tornDown).toBe(1);
+
+      signal.abort();
+      expect(await peek(flow.next())).toEqual(["fulfilled", { done: true, value: undefined }]);
+      expect(await peek(flow.next())).toEqual(["fulfilled", { done: true, value: undefined }]);
+      expect(signal.listeners.size).toBe(0);
+      expect(state.tornDown).toBe(1);
+    });
+
+    it("ends quietly when the signal is already aborted at the next pull, before its listener ran", async () => {
+      // Another listener on the same signal may pull before the flow's own listener runs.
+      const { collector } = endingAfterThree({ type: "complete" });
+      const signal = new HandSignal();
+      const flow = createFlow(collector, { signal });
+      expect(await flow.next()).toEqual({ done: false, value: 1 });
+      signal.aborted = true;
+      expect(await peek(flow.next())).toEqual(["fulfilled", { done: true, value: undefined }]);
+      expect(signal.listeners.size).toBe(0);
+    });
+
+    it("releases the abort listener once the last buffered value is delivered", async () => {
+      const { collector } = endingAfterThree({ type: "complete" });
+      const signal = new HandSignal();
+      const flow = createFlow(collector, { signal });
+      expect(await flow.next()).toEqual({ done: false, value: 1 });
+      expect(await flow.next()).toEqual({ done: false, value: 2 });
+      expect(signal.listeners.size).toBe(1);
+      expect(await flow.next()).toEqual({ done: false, value: 3 });
+      expect(signal.listeners.size).toBe(0);
+      expect(await flow.next()).toEqual({ done: true, value: undefined });
+    });
+
+    it("keeps the abort listener until a queued failure is delivered", async () => {
+      const boom = new Error("queued failure");
+      const { collector } = endingAfterThree({ type: "failure", error: boom });
+      const signal = new HandSignal();
+      const flow = createFlow(collector, { signal });
+      for (const value of [1, 2, 3]) expect(await flow.next()).toEqual({ done: false, value });
+      expect(signal.listeners.size).toBe(1);
+      await expect(flow.next()).rejects.toBe(boom);
+      expect(signal.listeners.size).toBe(0);
+      expect(await flow.next()).toEqual({ done: true, value: undefined });
+    });
+
+    it("releases the abort listener when the consumer leaves with values still buffered", async () => {
+      const { state, collector } = endingAfterThree({ type: "complete" });
+      const signal = new HandSignal();
+      const flow = createFlow(collector, { signal });
+      expect(await flow.next()).toEqual({ done: false, value: 1 });
+      await flow.return();
+      expect(signal.listeners.size).toBe(0);
+      expect(state.tornDown).toBe(1);
+      expect(await flow.next()).toEqual({ done: true, value: undefined });
+    });
+
+    it("releases the abort listener at once when the producer ends with nothing buffered", async () => {
+      const { state, collector } = handDriven<number>();
+      const signal = new HandSignal();
+      const flow = createFlow(collector, { signal });
+      const pending = flow.next();
+      state.send!({ type: "value", value: 1 });
+      state.send!({ type: "complete" });
+      expect(await pending).toEqual({ done: false, value: 1 });
+      expect(signal.listeners.size).toBe(0);
+      expect(state.tornDown).toBe(1);
     });
   });
 
