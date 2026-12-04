@@ -1,6 +1,7 @@
 package io.zheref.bankai.core.repository
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -235,7 +236,12 @@ public class RepositoryFlow<T>(
     ) : SnapshotReceiver<T> {
         private var finished = false
 
-        /** Whether the channel holds nothing and will never hold anything again. */
+        /**
+         * Whether the channel holds nothing and will never hold anything again. Read by
+         * tests only, after the collection has ended, where the delicate
+         * `isClosedForReceive` cannot race a receive.
+         */
+        @OptIn(DelicateCoroutinesApi::class)
         internal val isDrained: Boolean get() = events.isClosedForReceive
 
         @Synchronized

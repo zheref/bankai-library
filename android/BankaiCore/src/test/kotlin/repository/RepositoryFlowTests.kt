@@ -362,10 +362,11 @@ class RepositoryFlowTests {
         collecting.cancelAndJoin()
 
         assertEquals(3, receivers.size)
-        for (receiver in receivers) {
-            assertTrue(assertIs<RepositoryFlow.ChannelReceiver<Int>>(receiver).isDrained)
+        for (retained in receivers) {
+            val receiver = assertIs<RepositoryFlow.ChannelReceiver<Int>>(retained)
+            assertTrue(receiver.isDrained)
             receiver.sendRemote(9, "late", hold = true)
-            assertTrue((receiver as RepositoryFlow.ChannelReceiver<Int>).isDrained)
+            assertTrue(receiver.isDrained)
         }
     }
 
