@@ -78,17 +78,17 @@ The three stores share one design (`createStore`, middleware, thunks, sequential
 
 | Topic | Kotlin (`android/BankaiUDF`) | TypeScript (`js/src/udf`) | Swift (`BankaiUDF`) |
 | --- | --- | --- | --- |
-| Action type | Untyped `Store<State>`; `asTyped()` wraps it in a `TypedStore<State, Action>` | `Store<S, A = unknown>` | `Store<State, Action>`, with `AnyStore<State>` for untyped actions |
-| Built-in `INIT` / `REPLACE` with typed actions | Reach the reducer, since actions are `Any`; a `typedReducer` skips them | Cast to `A` and handed to the reducer, whatever `A` is | Reach the reducer only when `Action` can hold them (`Any`, or a protocol `ActionTypes` conforms to). Middleware sees `REPLACE` but never `INIT`, which the bare store dispatches before the chain exists |
+| Action type | Untyped `Store<State>`; `asTyped()` wraps it in a `TypedStore<State, Action>` | `Store<S, A = unknown, D = Dispatcher<A>>`; the third parameter types a thunk-capable `dispatch` | `Store<State, Action>`, with `AnyStore<State>` for untyped actions |
+| Built-in `INIT` / `REPLACE` with typed actions | Reach the reducer, since actions are `Any`; a `typedReducer` skips them | Typed into every reducer: `Reducer<S, A>` takes `A \| InternalAction`, so a reducer has to handle them | Reach the reducer only when `Action` can hold them (`Any`, or a protocol `ActionTypes` conforms to). Middleware sees `REPLACE` but never `INIT`, which the bare store dispatches before the chain exists |
 | An action of another type at the end of the chain | Not possible (untyped) | Not checked | Throws `StoreError.unexpectedAction` |
 | Reading state during a reduce | Throws | Throws | Permitted, never throws: returns the pre-reduce state |
 | (Un)subscribing during a reduce | Throws | Throws | Permitted, never throws: takes effect from the next dispatch. Listeners are snapshotted when the action reaches the reducer, so a middleware that (un)subscribes before calling `next` changes who that same action notifies; a listener's own dispatch takes a fresh snapshot while the outer dispatch finishes its own |
 | Dispatch from a reducer | Allowed (the guard is disabled), so the nested result is overwritten | Throws | Throws `StoreError.dispatchWhileReducing` before any middleware runs, through the store, a `MiddlewareAPI` or a thunk's `dispatch`, so a reducer can't start a thunk |
 | `replaceReducer` from a reducer | Swaps, then dispatches | Swaps, then throws | Throws before swapping, so nothing changes |
-| What a middleware receives | The `Store` | The `Store` | A `MiddlewareAPI` (dispatch and state), as in Redux; it doesn't keep the store alive and throws `storeReleased` after it |
+| What a middleware receives | The `Store` | A store object whose `dispatch` forwards to the whole chain | A `MiddlewareAPI` (dispatch and state), as in Redux; it doesn't keep the store alive and throws `storeReleased` after it |
 | Replacing dispatch | `dispatch` is a public `var` | `dispatch` is an assignable property | Not possible; an enhancer returns `Store(_:wrappingDispatch:)` |
-| `REPLACE` | Dispatched past the middleware | Through the middleware chain | Through the middleware chain |
-| Thunks | A bare function `Thunk<State>` | A bare function | A `Thunk<State, Action>` value with a typed `ThunkDispatch`; one for another `State` isn't run and throws `nonPlainAction` |
+| `REPLACE` | Dispatched past the middleware | Dispatched past the middleware, as in redux.js | Through the middleware chain |
+| Thunks | A bare function `Thunk<State>` | A bare function, with a typed `ThunkDispatch` | A `Thunk<State, Action>` value with a typed `ThunkDispatch`; one for another `State` isn't run and throws `nonPlainAction` |
 | Misuse | `IllegalStateException` / `IllegalArgumentException` | `Error` / `TypeError` | A thrown `StoreError`; on the store only `dispatch`, `replaceReducer` and `createStore` throw |
 | `combineReducers` | In sequence | In sequence | In sequence (all three differ from redux.js's keyed form) |
 | Threading | `createSameThreadEnforcedStore` checks at run time | Single-threaded | Not `Sendable`; the Swift 6 compiler confines it to one isolation domain |
