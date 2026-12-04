@@ -80,7 +80,10 @@ had a defect, the port fixes it rather than copy it:
   instead of reducing `INIT` to, say, `NaN`. redux.js's `Reducer<S, A>` leaves its
   `INIT` and `REPLACE` actions out of `A` although every reducer receives them at
   runtime; the Kotlin seed's `Reducer<State>` takes `Any` actions, so its type promises
-  nothing either way. `combineReducers` keeps BankaiUDF's *sequential* semantics, not
+  nothing either way. A store's `dispatch` type follows its enhancer: with the thunk
+  middleware it is a `ThunkDispatch` that takes actions and thunks (nested ones
+  included), like redux-thunk's `ThunkDispatch`, while reducers still see only actions.
+  The Kotlin seed's `Dispatcher` takes `Any`. `combineReducers` keeps BankaiUDF's *sequential* semantics, not
   redux.js's keyed ones. The JVM-only pieces have no JS counterpart and weren't ported:
   `createSameThreadEnforcedStore`, thread utilities, the coroutine `createFlow`, the
   Combine schedulers and the deprecated aliases.

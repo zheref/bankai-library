@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   INIT,
   REPLACE,
@@ -6,6 +6,7 @@ import {
   type Middleware,
   type Reducer,
   type Thunk,
+  type ThunkDispatch,
   applyMiddleware,
   combineReducers,
   compose,
@@ -149,10 +150,47 @@ describe("applyMiddleware and thunks", () => {
       dispatch({ type: "inc", by: getState().count + 5 });
       return "done";
     };
-    expect(store.dispatch(thunk as unknown as CounterAction)).toBe("done");
+    expect(store.dispatch(thunk)).toBe("done");
     expect(extra).toBe("extra");
     expect(store.state.count).toBe(5);
     expect(seen).toEqual(["inc"]);
+  });
+
+  it("types a store with thunk middleware so its dispatch takes actions and thunks", () => {
+    const store = createStore(counter, { count: 0, log: [] }, applyMiddleware(createThunkMiddleware()));
+    const inner: Thunk<Counter, CounterAction, number> = (dispatch, getState) => {
+      dispatch({ type: "inc", by: 2 });
+      return getState().count;
+    };
+    const outer: Thunk<Counter, CounterAction, string> = (dispatch) => {
+      const count = dispatch(inner);
+      expectTypeOf(count).toEqualTypeOf<number>();
+      return `count ${count}`;
+    };
+    const result = store.dispatch(outer);
+    expectTypeOf(result).toEqualTypeOf<string>();
+    expect(result).toBe("count 2");
+    store.dispatch({ type: "inc", by: 1 });
+    expect(store.state.count).toBe(3);
+
+    const logger = middleware<Counter, CounterAction>((_store, next, action) => next(action));
+    const mixed = createStore(counter, { count: 0, log: [] }, applyMiddleware(createThunkMiddleware(), logger));
+    expect(mixed.dispatch(inner)).toBe(2);
+    expectTypeOf(mixed.dispatch).toEqualTypeOf<ThunkDispatch<Counter, CounterAction>>();
+
+    const neverCalled = () => {
+      // @ts-expect-error -- neither a CounterAction nor a thunk.
+      store.dispatch({ type: "nope" });
+      // @ts-expect-error -- neither a CounterAction nor a thunk.
+      store.dispatch(42);
+      // @ts-expect-error -- a store without thunk middleware takes no thunks.
+      createStore(counter, { count: 0, log: [] }).dispatch(inner);
+    };
+    expect(neverCalled).toBeTypeOf("function");
+  });
+
+  it("keeps thunks out of the reducer's input type", () => {
+    expectTypeOf<Parameters<Reducer<Counter, CounterAction>>[1]>().toEqualTypeOf<CounterAction | InternalAction>();
   });
 
   it("hands middleware a stable dispatch it can destructure and redispatch through", () => {

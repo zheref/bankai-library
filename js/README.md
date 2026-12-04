@@ -19,7 +19,7 @@ npm install @zheref/bankai-core
 | Import | Contents |
 | --- | --- |
 | `@zheref/bankai-core` | `Repository` / `RepositoryFlow` (local-first fetch, merging remote snapshots by `updatedAt`), `FeatureFlag` + `InMemoryFeatureFlagService`, `ListGroup`, `OpStack`, `Duration` / `readable` / date helpers, collection and string helpers, `Binding`. |
-| `@zheref/bankai-core/udf` | A Redux-style store: `createStore`, `applyMiddleware`, `combineReducers` (sequential), `compose`, `middleware`, `createThunkMiddleware`, `isInternalAction`. |
+| `@zheref/bankai-core/udf` | A Redux-style store: `createStore`, `applyMiddleware`, `combineReducers` (sequential), `compose`, `middleware`, `createThunkMiddleware` (typed `ThunkDispatch`), `isInternalAction`. |
 
 ```ts
 import { Repository, readable, Duration } from "@zheref/bankai-core";
@@ -49,6 +49,20 @@ const balance: Reducer<number, Deposit> = (state, action) =>
 
 const store = createStore(balance, 0);
 store.dispatch({ amount: 5 });
+```
+
+With the thunk middleware, the store's `dispatch` is a `ThunkDispatch`: it takes your
+actions and thunks, a thunk can dispatch nested thunks, and dispatching one returns its
+result. Thunks never reach the reducer.
+
+```ts
+import { applyMiddleware, createThunkMiddleware } from "@zheref/bankai-core/udf";
+
+const bank = createStore(balance, 0, applyMiddleware(createThunkMiddleware()));
+const total = bank.dispatch((dispatch, getState) => {
+  dispatch({ amount: 5 });
+  return getState(); // total: number
+});
 ```
 
 ## Versioning and release

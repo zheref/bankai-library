@@ -35,19 +35,35 @@ export type Dispatcher<A = Action> = (action: A) => unknown;
 export type StoreSubscriber = () => void;
 export type StoreSubscription = () => void;
 
-export interface Store<S, A = Action> {
+/**
+ * A store of state `S` reduced by actions `A`. `D` is the type of its `dispatch`: a
+ * bare store's takes `A`; an enhancer may extend it, as {@link applyMiddleware} with
+ * {@link createThunkMiddleware} does to accept {@link Thunk}s as well.
+ */
+export interface Store<S, A = Action, D extends Dispatcher<A> = Dispatcher<A>> {
   getState(): S;
-  dispatch: Dispatcher<A>;
+  dispatch: D;
   subscribe(listener: StoreSubscriber): StoreSubscription;
   replaceReducer(next: Reducer<S, A>): void;
   /** The current state: `getState()`. */
   readonly state: S;
 }
 
-export type StoreCreator<S, A = Action> = (reducer: Reducer<S, A>, preloadedState: S) => Store<S, A>;
-export type StoreEnhancer<S, A = Action> = (create: StoreCreator<S, A>) => StoreCreator<S, A>;
-export type Middleware<S, A = Action> = (
-  store: Store<S, A>,
+/** Creates a store whose `dispatch` is `D`. */
+export type StoreCreator<S, A = Action, D extends Dispatcher<A> = Dispatcher<A>> = (
+  reducer: Reducer<S, A>,
+  preloadedState: S,
+) => Store<S, A, D>;
+/** Wraps a bare store creator; `D` is the dispatch type of the stores it creates. */
+export type StoreEnhancer<S, A = Action, D extends Dispatcher<A> = Dispatcher<A>> = (
+  create: StoreCreator<S, A>,
+) => StoreCreator<S, A, D>;
+/**
+ * One link in the dispatch chain. `store.dispatch` is the enhanced store's whole
+ * dispatch, `D`; `next` passes an action on to the rest of the chain.
+ */
+export type Middleware<S, A = Action, D extends Dispatcher<A> = Dispatcher<A>> = (
+  store: Store<S, A, D>,
 ) => (next: Dispatcher<A>) => (action: A) => unknown;
 
 /** Whether `action` can be dispatched to a bare store: anything but a function. */
@@ -60,11 +76,21 @@ export function isPlainAction(action: unknown): boolean {
  * `dispatch(action)`. Not safe to call from a reducer: `getState`, `subscribe` and
  * unsubscribing throw while a reducer runs.
  */
+export function createStore<S, A = Action, D extends Dispatcher<A> = Dispatcher<A>>(
+  reducer: Reducer<S, A>,
+  preloadedState: S,
+  enhancer: StoreEnhancer<S, A, D>,
+): Store<S, A, D>;
 export function createStore<S, A = Action>(
   reducer: Reducer<S, A>,
   preloadedState: S,
-  enhancer?: StoreEnhancer<S, A>,
-): Store<S, A> {
+  enhancer?: undefined,
+): Store<S, A>;
+export function createStore<S, A, D extends Dispatcher<A>>(
+  reducer: Reducer<S, A>,
+  preloadedState: S,
+  enhancer?: StoreEnhancer<S, A, D>,
+): Store<S, A> | Store<S, A, D> {
   if (enhancer) {
     return enhancer((r, initial) => createStore(r, initial))(reducer, preloadedState);
   }
@@ -165,7 +191,23 @@ export function compose<T>(...functions: ((value: T) => T)[]): (value: T) => T {
  * dispatch made through it runs the whole chain. Calling it while the middleware is
  * still being constructed throws, because the chain doesn't exist yet.
  */
-export function applyMiddleware<S, A = Action>(...middlewares: Middleware<S, A>[]): StoreEnhancer<S, A> {
+export function applyMiddleware<S, A = Action, D extends Dispatcher<A> = Dispatcher<A>>(
+  ...middlewares: Middleware<S, A, D>[]
+): StoreEnhancer<S, A, D>;
+/**
+ * The thunk middleware alone, from `createThunkMiddleware()` without type arguments:
+ * the enhancer fits any store, and `createStore` gives it a {@link ThunkDispatch} for
+ * the reducer's state and action types.
+ */
+export function applyMiddleware(thunk: ThunkMiddleware): ThunkStoreEnhancer;
+/** The thunk middleware first, then middleware typed for the store's `S` and `A`. */
+export function applyMiddleware<S, A = Action>(
+  thunk: ThunkMiddleware,
+  ...middlewares: Middleware<S, A, ThunkDispatch<S, A>>[]
+): StoreEnhancer<S, A, ThunkDispatch<S, A>>;
+export function applyMiddleware<S, A, D extends Dispatcher<A>>(
+  ...middlewares: (Middleware<S, A, D> | ThunkMiddleware)[]
+): StoreEnhancer<S, A, D> {
   return (create) => (reducer, preloadedState) => {
     const store = create(reducer, preloadedState);
     let dispatch: Dispatcher<A> = () => {
@@ -173,41 +215,89 @@ export function applyMiddleware<S, A = Action>(...middlewares: Middleware<S, A>[
         "Dispatching while constructing your middleware is not allowed. Other middleware would not be applied to this dispatch.",
       );
     };
-    const enhanced: Store<S, A> = {
+    // The chain accepts whatever its middleware accept; typing that as `D` is the
+    // middleware's promise (e.g. the thunk middleware's), not something checkable here.
+    const forward = ((action: A) => dispatch(action)) as D;
+    const enhanced: Store<S, A, D> = {
       getState: () => store.getState(),
-      dispatch: (action) => dispatch(action),
+      dispatch: forward,
       subscribe: (listener) => store.subscribe(listener),
       replaceReducer: (next) => store.replaceReducer(next),
       get state(): S {
         return store.getState();
       },
     };
-    const chain = middlewares.map((middleware) => middleware(enhanced));
+    // A ThunkMiddleware is generic over the store; here it's applied to this one.
+    const chain = (middlewares as Middleware<S, A, D>[]).map((middleware) => middleware(enhanced));
     dispatch = compose(...chain)(store.dispatch);
     return enhanced;
   };
 }
 
 /** Builds a middleware from one function of `(store, next, action)`. */
-export function middleware<S, A = Action>(
-  handle: (store: Store<S, A>, next: Dispatcher<A>, action: A) => unknown,
-): Middleware<S, A> {
+export function middleware<S, A = Action, D extends Dispatcher<A> = Dispatcher<A>>(
+  handle: (store: Store<S, A, D>, next: Dispatcher<A>, action: A) => unknown,
+): Middleware<S, A, D> {
   return (store) => (next) => (action) => handle(store, next, action);
 }
 
-/** An async action: dispatched as a function when the thunk middleware is applied. */
-export type Thunk<S, A = Action> = (
-  dispatch: Dispatcher<A>,
+/**
+ * An async action: a function dispatched to a store with the thunk middleware applied,
+ * called with the store's thunk-capable `dispatch` (so it can dispatch nested thunks),
+ * `getState` and the middleware's extra argument. Dispatching it returns its result `R`.
+ */
+export type Thunk<S, A = Action, R = unknown> = (
+  dispatch: ThunkDispatch<S, A>,
   getState: () => S,
   extraArgument: unknown,
-) => unknown;
+) => R;
 
-/** Middleware that calls dispatched functions as `Thunk`s and passes everything else on. */
-export function createThunkMiddleware<S, A = Action>(extraArgument?: unknown): Middleware<S, A> {
-  return (store) => (next) => (action) => {
-    if (typeof action === "function") {
-      return (action as Thunk<S, A>)(store.dispatch, store.getState, extraArgument);
-    }
-    return next(action);
-  };
+/** The `dispatch` of a store with the thunk middleware: takes a {@link Thunk} or an action `A`. */
+export interface ThunkDispatch<S, A = Action> {
+  <R>(thunk: Thunk<S, A, R>): R;
+  (action: A): unknown;
+}
+
+/**
+ * The middleware {@link createThunkMiddleware} returns when called without type
+ * arguments: it fits a store of any state and action types, which `createStore` infers
+ * from the reducer.
+ */
+export interface ThunkMiddleware {
+  <S, A>(store: Store<S, A, ThunkDispatch<S, A>>): (next: Dispatcher<A>) => (action: A) => unknown;
+}
+
+/** What `applyMiddleware(createThunkMiddleware())` returns: an enhancer for a store of any `S` and `A`. */
+export interface ThunkStoreEnhancer {
+  <S, A>(create: StoreCreator<S, A>): StoreCreator<S, A, ThunkDispatch<S, A>>;
+}
+
+/**
+ * Middleware that calls dispatched functions as {@link Thunk}s and passes everything
+ * else on. The store it is applied to gets a {@link ThunkDispatch}; thunks never reach
+ * the reducer, whose input type stays `A | InternalAction`.
+ *
+ * ```ts
+ * const store = createStore(reducer, initialState, applyMiddleware(createThunkMiddleware()));
+ * store.dispatch((dispatch, getState) => dispatch({ type: "loaded" }));
+ * ```
+ *
+ * Put it first, so later middleware only see plain actions:
+ * `applyMiddleware(createThunkMiddleware(), logger)`. Elsewhere in the chain, name the
+ * store's types: `createThunkMiddleware<State, AppAction>()`.
+ */
+export function createThunkMiddleware(extraArgument?: unknown): ThunkMiddleware;
+export function createThunkMiddleware<S, A = Action>(
+  extraArgument?: unknown,
+): Middleware<S, A, ThunkDispatch<S, A>>;
+export function createThunkMiddleware(extraArgument?: unknown): ThunkMiddleware {
+  return <S, A>(store: Store<S, A, ThunkDispatch<S, A>>) =>
+    (next: Dispatcher<A>) =>
+    (action: A): unknown => {
+      const dispatched: unknown = action;
+      if (typeof dispatched === "function") {
+        return (dispatched as Thunk<S, A>)(store.dispatch, () => store.getState(), extraArgument);
+      }
+      return next(action);
+    };
 }
