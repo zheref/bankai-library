@@ -38,7 +38,13 @@ readable(Duration.weeks(20)); // "4 months"
 ```
 
 ```ts
-import { type Reducer, createStore, isInternalAction } from "@zheref/bankai-core/udf";
+import {
+  type Reducer,
+  applyMiddleware,
+  createStore,
+  createThunkMiddleware,
+  isInternalAction,
+} from "@zheref/bankai-core/udf";
 
 type Deposit = { amount: number };
 
@@ -49,15 +55,10 @@ const balance: Reducer<number, Deposit> = (state, action) =>
 
 const store = createStore(balance, 0);
 store.dispatch({ amount: 5 });
-```
 
-With the thunk middleware, the store's `dispatch` is a `ThunkDispatch`: it takes your
-actions and thunks, a thunk can dispatch nested thunks, and dispatching one returns its
-result. Thunks never reach the reducer.
-
-```ts
-import { applyMiddleware, createThunkMiddleware } from "@zheref/bankai-core/udf";
-
+// With the thunk middleware, dispatch is a ThunkDispatch: it takes Deposits and thunks
+// (a thunk can dispatch nested thunks) and returns a thunk's result. Thunks never reach
+// the reducer.
 const bank = createStore(balance, 0, applyMiddleware(createThunkMiddleware()));
 const total = bank.dispatch((dispatch, getState) => {
   dispatch({ amount: 5 });
