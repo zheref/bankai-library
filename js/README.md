@@ -19,7 +19,7 @@ npm install @zheref/bankai-core
 | Import | Contents |
 | --- | --- |
 | `@zheref/bankai-core` | `Repository` / `RepositoryFlow` (local-first fetch, merging remote snapshots by `updatedAt`), `FeatureFlag` + `InMemoryFeatureFlagService`, `ListGroup`, `OpStack`, `Duration` / `readable` / date helpers, collection and string helpers, `Binding`, timed data (`secondsCounter`, `countdown`, `dateFlow` on an injectable `TimerScheduler`), `createFlow` (a callback producer as an async iterator). |
-| `@zheref/bankai-core/udf` | A Redux-style store: `createStore`, `applyMiddleware`, `combineReducers` (sequential), `compose`, `middleware`, `createThunkMiddleware`. |
+| `@zheref/bankai-core/udf` | A Redux-style store: `createStore`, `applyMiddleware`, `combineReducers` (sequential), `compose`, `middleware`, `createThunkMiddleware` (typed `ThunkDispatch`), `isInternalAction`. |
 
 ```ts
 import { Repository, readable, Duration } from "@zheref/bankai-core";
@@ -74,9 +74,32 @@ for await (const message of messages) handle(message); // `break` closes the soc
 ```
 
 ```ts
-import { createStore, applyMiddleware, createThunkMiddleware } from "@zheref/bankai-core/udf";
+import {
+  type Reducer,
+  applyMiddleware,
+  createStore,
+  createThunkMiddleware,
+  isInternalAction,
+} from "@zheref/bankai-core/udf";
 
-const store = createStore(reducer, initialState, applyMiddleware(createThunkMiddleware()));
+type Deposit = { amount: number };
+
+// Reducers also receive the store's own INIT and REPLACE actions, and their type says
+// so: leave out the isInternalAction check and this doesn't compile.
+const balance: Reducer<number, Deposit> = (state, action) =>
+  isInternalAction(action) ? state : state + action.amount;
+
+const store = createStore(balance, 0);
+store.dispatch({ amount: 5 });
+
+// With the thunk middleware, dispatch is a ThunkDispatch: it takes Deposits and thunks
+// (a thunk can dispatch nested thunks) and returns a thunk's result. Thunks never reach
+// the reducer.
+const bank = createStore(balance, 0, applyMiddleware(createThunkMiddleware()));
+const total = bank.dispatch((dispatch, getState) => {
+  dispatch({ amount: 5 });
+  return getState(); // total: number
+});
 ```
 
 ## Versioning and release

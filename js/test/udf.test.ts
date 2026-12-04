@@ -1,22 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   INIT,
   REPLACE,
+  type InternalAction,
+  type Middleware,
   type Reducer,
   type Thunk,
+  type ThunkDispatch,
   applyMiddleware,
   combineReducers,
   compose,
   createStore,
   createThunkMiddleware,
+  isInternalAction,
   middleware,
 } from "../src/udf/index.js";
 
 type Counter = { count: number; log: string[] };
-type CounterAction = { type: "inc"; by: number } | { type: "reset" } | typeof INIT | typeof REPLACE;
+type CounterAction = { type: "inc"; by: number } | { type: "reset" };
 
 const counter: Reducer<Counter, CounterAction> = (state, action) => {
-  if (typeof action === "symbol") return { ...state, log: [...state.log, action.description ?? ""] };
+  if (isInternalAction(action)) return { ...state, log: [...state.log, action.description ?? ""] };
   switch (action.type) {
     case "inc":
       return { ...state, count: state.count + action.by };
@@ -72,6 +76,50 @@ describe("createStore", () => {
   });
 });
 
+describe("internal actions", () => {
+  type Deposit = { amount: number };
+
+  it("are part of every reducer's input type, so a reducer must handle them", () => {
+    // @ts-expect-error -- `a` may be INIT or REPLACE, which have no `amount`.
+    const careless: Reducer<number, Deposit> = (s, a) => s + a.amount;
+    // @ts-expect-error -- a reducer that only accepts `Deposit` can't be a store's reducer.
+    const rejected = () => createStore((s: number, a: Deposit) => s + a.amount, 0);
+    const internal: InternalAction[] = [INIT, REPLACE];
+    expect([careless, rejected, internal]).toHaveLength(3);
+  });
+
+  it("reach the reducer on creation and on replacement, and the guard recognises them", () => {
+    const received: unknown[] = [];
+    const balance: Reducer<number, Deposit> = (s, a) => {
+      received.push(a);
+      return isInternalAction(a) ? s : s + a.amount;
+    };
+    const store = createStore(balance, 10);
+    store.dispatch({ amount: 5 });
+    store.replaceReducer(balance);
+    expect(store.state).toBe(15);
+    expect(received).toEqual([INIT, { amount: 5 }, REPLACE]);
+    expect([INIT, REPLACE, Symbol("@@bankai/INIT"), "INIT", { amount: 1 }, undefined].map(isInternalAction)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("are passed to every reducer combineReducers runs", () => {
+    const seen: unknown[] = [];
+    const first: Reducer<number, Deposit> = (s, a) => (seen.push(a), isInternalAction(a) ? s : s + a.amount);
+    const second: Reducer<number, Deposit> = (s, a) => (seen.push(a), isInternalAction(a) ? s : s * 2);
+    const store = createStore(combineReducers(first, second), 1);
+    store.dispatch({ amount: 1 });
+    expect(store.state).toBe(4);
+    expect(seen).toEqual([INIT, INIT, { amount: 1 }, { amount: 1 }]);
+  });
+});
+
 describe("combineReducers / compose", () => {
   it("runs reducers in sequence (BankaiUDF semantics)", () => {
     const double: Reducer<number> = (s) => s * 2;
@@ -102,10 +150,81 @@ describe("applyMiddleware and thunks", () => {
       dispatch({ type: "inc", by: getState().count + 5 });
       return "done";
     };
-    expect(store.dispatch(thunk as unknown as CounterAction)).toBe("done");
+    expect(store.dispatch(thunk)).toBe("done");
     expect(extra).toBe("extra");
     expect(store.state.count).toBe(5);
     expect(seen).toEqual(["inc"]);
+  });
+
+  it("types a store with thunk middleware so its dispatch takes actions and thunks", () => {
+    const store = createStore(counter, { count: 0, log: [] }, applyMiddleware(createThunkMiddleware()));
+    const inner: Thunk<Counter, CounterAction, number> = (dispatch, getState) => {
+      dispatch({ type: "inc", by: 2 });
+      return getState().count;
+    };
+    const outer: Thunk<Counter, CounterAction, string> = (dispatch) => {
+      const count = dispatch(inner);
+      expectTypeOf(count).toEqualTypeOf<number>();
+      return `count ${count}`;
+    };
+    const result = store.dispatch(outer);
+    expectTypeOf(result).toEqualTypeOf<string>();
+    expect(result).toBe("count 2");
+    store.dispatch({ type: "inc", by: 1 });
+    expect(store.state.count).toBe(3);
+
+    const logger = middleware<Counter, CounterAction>((_store, next, action) => next(action));
+    const mixed = createStore(counter, { count: 0, log: [] }, applyMiddleware(createThunkMiddleware(), logger));
+    expect(mixed.dispatch(inner)).toBe(2);
+    expectTypeOf(mixed.dispatch).toEqualTypeOf<ThunkDispatch<Counter, CounterAction>>();
+
+    const neverCalled = () => {
+      // @ts-expect-error -- neither a CounterAction nor a thunk.
+      store.dispatch({ type: "nope" });
+      // @ts-expect-error -- neither a CounterAction nor a thunk.
+      store.dispatch(42);
+      // @ts-expect-error -- a store without thunk middleware takes no thunks.
+      createStore(counter, { count: 0, log: [] }).dispatch(inner);
+    };
+    expect(neverCalled).toBeTypeOf("function");
+  });
+
+  it("keeps thunks out of the reducer's input type", () => {
+    expectTypeOf<Parameters<Reducer<Counter, CounterAction>>[1]>().toEqualTypeOf<CounterAction | InternalAction>();
+  });
+
+  it("hands middleware a stable dispatch it can destructure and redispatch through", () => {
+    const echo: Middleware<Counter, CounterAction> =
+      ({ dispatch }) =>
+      (next) =>
+      (action) => {
+        const result = next(action);
+        if (typeof action === "object" && action.type === "inc" && action.by === 1) {
+          dispatch({ type: "inc", by: 10 });
+        }
+        return result;
+      };
+    const seen: number[] = [];
+    const logger = middleware<Counter, CounterAction>((_store, next, action) => {
+      if (typeof action === "object" && action.type === "inc") seen.push(action.by);
+      return next(action);
+    });
+    const store = createStore(counter, { count: 0, log: [] }, applyMiddleware(logger, echo));
+    store.dispatch({ type: "inc", by: 1 });
+    expect(store.state.count).toBe(11);
+    expect(seen).toEqual([1, 10]);
+  });
+
+  it("keeps the store's own INIT and REPLACE out of the middleware chain", () => {
+    const seen: unknown[] = [];
+    const spy = middleware<Counter, CounterAction>((_store, next, action) => {
+      seen.push(action);
+      return next(action);
+    });
+    const store = createStore(counter, { count: 0, log: [] }, applyMiddleware(spy));
+    store.replaceReducer(counter);
+    expect(store.state.log).toEqual(["@@bankai/INIT", "@@bankai/REPLACE"]);
+    expect(seen).toEqual([]);
   });
 
   it("refuses dispatch while middleware is being constructed", () => {

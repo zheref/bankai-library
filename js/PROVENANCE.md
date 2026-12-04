@@ -72,7 +72,20 @@ had a defect, the port fixes it rather than copy it:
 - **UDF store:** unsubscribing twice is a no-op (the Kotlin version fell through to
   `removeAt(-1)`). A reducer that dispatches now throws `Reducers may not dispatch
   actions.`, as redux.js and ReduxKotlin do. The Kotlin seed had that guard commented
-  out, and the nested dispatch's state was silently lost. `combineReducers` keeps BankaiUDF's *sequential* semantics, not
+  out, and the nested dispatch's state was silently lost. The store `applyMiddleware`
+  hands to middleware has a stable forwarding `dispatch`, as in redux.js; the Kotlin
+  seed passed the store whose `dispatch` it was about to overwrite, so a middleware that
+  captured `dispatch` while being constructed kept the throwing placeholder for good.
+  Reducers are typed `(state: S, action: A | InternalAction) => S`, where
+  `InternalAction` is `typeof INIT | typeof REPLACE` and `isInternalAction` narrows it
+  away, so a reducer that doesn't handle the store's own actions fails to compile
+  instead of reducing `INIT` to, say, `NaN`. redux.js's `Reducer<S, A>` leaves its
+  `INIT` and `REPLACE` actions out of `A` although every reducer receives them at
+  runtime; the Kotlin seed's `Reducer<State>` takes `Any` actions, so its type promises
+  nothing either way. A store's `dispatch` type follows its enhancer: with the thunk
+  middleware it is a `ThunkDispatch` that takes actions and thunks (nested ones
+  included), like redux-thunk's `ThunkDispatch`, while reducers still see only actions.
+  The Kotlin seed's `Dispatcher` takes `Any`. `combineReducers` keeps BankaiUDF's *sequential* semantics, not
   redux.js's keyed ones. The JVM-only pieces have no JS counterpart and weren't ported:
   `createSameThreadEnforcedStore`, thread utilities, the Combine schedulers and the
   deprecated aliases. (`createFlow` was on this list as coroutine-only; it is now
