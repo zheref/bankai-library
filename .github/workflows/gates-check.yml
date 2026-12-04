@@ -35,9 +35,15 @@ jobs:
         # temporary copy holding only nen/gates.json and judge nen's own
         # verdict row for that file, not the exit code.
         run: |
+          # nen/gates.json must be a regular tracked file, never a link.
+          mode="$(git ls-files -s nen/gates.json | cut -d' ' -f1)"
+          if [ "$mode" != "100644" ] || [ ! -f nen/gates.json ] || [ -L nen/gates.json ]; then
+            echo "::error file=nen/gates.json::nen/gates.json must be a regular tracked file (git mode 100644, not a symlink); found mode '${mode:-untracked}'"
+            exit 1
+          fi
           scratch="$(mktemp -d)"
           mkdir "$scratch/nen"
-          cp nen/gates.json "$scratch/nen/gates.json"
+          cp -P nen/gates.json "$scratch/nen/gates.json"
           "$RUNNER_TEMP/nen" schema check --repo "$scratch" --json > "$RUNNER_TEMP/nen-check.json" || true
           jq -r '.checks[] | select(.file == "nen/gates.json") | "nen/gates.json: " + (if .ok then "ok" else "FAIL" end) + " - " + .detail' "$RUNNER_TEMP/nen-check.json"
           jq -e '[.checks[] | select(.file == "nen/gates.json")] | length == 1 and all(.ok)' "$RUNNER_TEMP/nen-check.json" > /dev/null
