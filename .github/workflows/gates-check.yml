@@ -18,6 +18,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: nen/gates.json parses as JSON
-        run: |
-          python3 -I -c "import json; json.load(open('nen/gates.json')); print('nen/gates.json is valid JSON')"
+      # Credential-free structural check that mirrors what nen 0.31 accepts
+      # (JSON syntax, allowed keys, required keys, enum and numeric types).
+      # nen itself is not installed here: its bootstrap script is not in this
+      # repository and `nen schema check` has no gates.json-only scope.
+      - name: nen/gates.json is valid JSON and structure
+        run: python3 -I .github/scripts/check_gates.py nen/gates.json
