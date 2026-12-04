@@ -31,7 +31,9 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
     `RepoSyncError`, `SnapshotReceiver` and the `Filter`, `Traceable`, `DataSource` (a
     `suspend fun prepare()`), `LocalDataSource`, `RemoteDataSource` interfaces. A
     cancelled `fetch` or `save` ends with the caller's own `CancellationException`, with
-    any other exception the source threw on cancellation attached as suppressed; a fatal
+    any other exception the source threw on cancellation attached as suppressed, and a
+    cancelled `fetch` pulls no further remote even when a source ignored the cancellation
+    and returned normally; a fatal
     JVM error from a source (`VirtualMachineError`, `ThreadDeath`, `LinkageError`)
     propagates unwrapped, never as a `RepoSyncError`; `RepositoryFlow.hasCompleted`
     reads `true` inside `onCompletion` and `onFailure`.

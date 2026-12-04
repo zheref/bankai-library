@@ -182,7 +182,9 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   `CancellationException`, whatever the source threw: a source that answers the
   cancellation with another exception (an `IOException` from a closed socket, say) has
   it attached to that cancellation as suppressed, so it never reaches the parent job as
-  an uncaught failure.
+  an uncaught failure. A source that ignores the cancellation and returns normally does
+  not carry the fetch on: the caller's activity is checked after the local source, before
+  and after each remote, so a cancelled fetch pulls no further remote.
 - **Fatal JVM errors are never wrapped.** A `VirtualMachineError` (`OutOfMemoryError`,
   `StackOverflowError`, …), a `ThreadDeath` or a `LinkageError` thrown by a source, or
   escaping a `RepositoryFlow` body, propagates as it is, never as a `RepoSyncError`: it

@@ -5,6 +5,7 @@ import io.zheref.bankai.core.parity.oneDayOut
 import io.zheref.bankai.core.repository.Filter
 import io.zheref.bankai.core.repository.LocalDataSource
 import io.zheref.bankai.core.repository.RemoteDataSource
+import io.zheref.bankai.core.repository.RepoSnapshot
 import io.zheref.bankai.core.repository.RepoSyncError
 import io.zheref.bankai.core.repository.Repository
 import io.zheref.bankai.core.repository.RepositoryFlow
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
@@ -386,6 +388,47 @@ class RepositoryTests {
             assertEquals(emptyList(), failures)
             assertTrue(fetching.isCancelled)
         }
+    }
+
+    // A source that returns normally, without suspending, after the collector was cancelled
+    // (it ignored the cancellation, or finished an atomic step): the fetch stops there, and
+    // no later remote is pulled.
+    @Test
+    fun testACancelledFetchPullsNoFurtherRemoteWhenASourceReturnsNormally() = runTest {
+        lateinit var collecting: Job
+        val pulled = mutableListOf<String>()
+        fun recording(label: String, cancelling: Boolean = false) = object : RemoteDataSource<TestObject, TestFilter> {
+            override val label = label
+            override suspend fun pull(filter: TestFilter?): List<TestObject> {
+                pulled += label
+                if (cancelling) collecting.cancel()
+                return emptyList()
+            }
+            override suspend fun push(items: List<TestObject>) = Unit
+        }
+        val cancellingLocal = object : LocalDataSource<TestObject, TestFilter> {
+            override suspend fun store(items: List<TestObject>) = Unit
+            override suspend fun retrieve(filter: TestFilter?): List<TestObject> {
+                collecting.cancel()
+                return localItems()
+            }
+        }
+
+        val received = mutableListOf<RepoSnapshot<List<TestObject>>>()
+        collecting = launch { Repository(cancellingLocal, listOf(recording("first"))).fetch().snapshots().collect { received += it } }
+        collecting.join()
+        assertTrue(collecting.isCancelled)
+        assertEquals(emptyList(), pulled)
+        assertEquals(emptyList(), received)
+
+        collecting = launch {
+            Repository(FakeLocal(localItems()), listOf(recording("first", cancelling = true), recording("second")))
+                .fetch().snapshots().collect { received += it }
+        }
+        collecting.join()
+        assertTrue(collecting.isCancelled)
+        assertEquals(listOf("first"), pulled)
+        assertTrue(received.none { it is RepoSnapshot.Remote })
     }
 
     // A fatal JVM error is never wrapped as a RepoSyncError: it propagates as it is, from

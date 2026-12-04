@@ -94,6 +94,11 @@ public class Repository<V : Traceable<*>, F : Filter>(
      * [VirtualMachineError], a [ThreadDeath] or a [LinkageError]) is not wrapped: it
      * propagates out of the flow as it is.
      *
+     * A cancelled collection stops fetching: the caller's activity is checked after the
+     * local source and after each remote return, and before each remote is pulled, so once
+     * the collector is cancelled no further remote is pulled and no further snapshot is
+     * sent, even when a source ignored the cancellation and returned normally.
+     *
      * Snapshots are copies: the list the local source returned is never modified.
      *
      * The returned flow is cold: every collection of [RepositoryFlow.snapshots] reads the
@@ -111,9 +116,13 @@ public class Repository<V : Traceable<*>, F : Filter>(
                 receiver.fail(RepoSyncError.FailedRetrieving(error))
                 return@RepositoryFlow
             }
+            // A source can return normally after the collector was cancelled; sending does
+            // not suspend, so these checks are what stop the fetch there.
+            currentCoroutineContext().ensureActive()
             receiver.sendLocal(snapshot.toList())
 
             remotes.forEachIndexed { index, remote ->
+                currentCoroutineContext().ensureActive()
                 val remoteSnapshot = try {
                     remote.pull(filter)
                 } catch (error: Throwable) {
@@ -122,6 +131,7 @@ public class Repository<V : Traceable<*>, F : Filter>(
                     receiver.fail(RepoSyncError.FailedPulling(error))
                     return@RepositoryFlow
                 }
+                currentCoroutineContext().ensureActive()
                 resolveMostRecentData(snapshot, remoteSnapshot)
                 receiver.sendRemote(snapshot.toList(), remote.label, hold = index != remotes.lastIndex)
             }
