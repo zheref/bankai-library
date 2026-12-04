@@ -156,15 +156,29 @@ stacks. A consumer writes the adapter it needs on top of `subscribe`, for exampl
 @MainActor
 final class StoreObserver<State, Action>: ObservableObject {
     @Published private(set) var state: State
+    private var unsubscribe: StoreSubscription?
 
     init(_ store: Store<State, Action>) {
         state = store.state
-        store.subscribe { [weak self, weak store] in
+        unsubscribe = store.subscribe { [weak self, weak store] in
             if let store { self?.state = store.state }
         }
     }
+
+    /// Ends the observation: the store drops the listener. Call it when the observer's
+    /// owner goes away (for a view, from `onDisappear`); calling it again is a no-op.
+    func stop() {
+        unsubscribe?()
+        unsubscribe = nil
+    }
 }
 ```
+
+The weak captures keep the listener from retaining the observer or the store, but the
+store keeps the listener itself until its subscription is called. An observer of a store
+that outlives it has to call `stop()` when observation ends, on the main actor like the
+rest of the class; otherwise every observer ever created stays in the store's listener
+list and runs on every dispatch.
 
 Both snippets are compiled and run by `apple/Tests/BankaiUDFTests/ConcurrencyTests.swift`.
 

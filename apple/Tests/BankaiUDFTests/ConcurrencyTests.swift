@@ -52,12 +52,20 @@ private func loadFeed(from service: FeedService) -> Thunk<Feed, FeedAction> {
 @MainActor
 private final class StoreObserver<State, Action>: ObservableObject {
     @Published private(set) var state: State
+    private var unsubscribe: StoreSubscription?
 
     init(_ store: Store<State, Action>) {
         state = store.state
-        store.subscribe { [weak self, weak store] in
+        unsubscribe = store.subscribe { [weak self, weak store] in
             if let store { self?.state = store.state }
         }
+    }
+
+    /// Ends the observation: the store drops the listener. Call it when the observer's
+    /// owner goes away (for a view, from `onDisappear`); calling it again is a no-op.
+    func stop() {
+        unsubscribe?()
+        unsubscribe = nil
     }
 }
 
@@ -91,6 +99,27 @@ struct ConcurrencyTests {
         }
         #expect(weakStore == nil)
         #expect(observer.state.items == ["one"])
+    }
+
+    @Test("stopping an observer removes its listener from a store that outlives it")
+    func observerStops() throws {
+        let store = try createStore(feedReducer, Feed())
+        let observer = StoreObserver(store)
+        var published = 0
+        let cancellable = observer.objectWillChange.sink { published += 1 }
+        try store.dispatch(.loaded(["one"]))
+        #expect(published == 1)
+
+        observer.stop()
+        // The observer is still alive, and its listener only holds it weakly: if the
+        // store still had the listener, this dispatch would republish the state.
+        try store.dispatch(.loaded(["two"]))
+        #expect(published == 1)
+        #expect(observer.state.items == ["one"])
+        #expect(store.state.items == ["two"])
+
+        observer.stop()  // a second stop is a no-op
+        cancellable.cancel()
     }
 }
 #endif
