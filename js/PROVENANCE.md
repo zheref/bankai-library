@@ -74,7 +74,13 @@ had a defect, the port fixes it rather than copy it:
   hands to middleware has a stable forwarding `dispatch`, as in redux.js; the Kotlin
   seed passed the store whose `dispatch` it was about to overwrite, so a middleware that
   captured `dispatch` while being constructed kept the throwing placeholder for good.
-  `combineReducers` keeps BankaiUDF's *sequential* semantics, not
+  Reducers are typed `(state: S, action: A | InternalAction) => S`, where
+  `InternalAction` is `typeof INIT | typeof REPLACE` and `isInternalAction` narrows it
+  away, so a reducer that doesn't handle the store's own actions fails to compile
+  instead of reducing `INIT` to, say, `NaN`. redux.js's `Reducer<S, A>` leaves its
+  `INIT` and `REPLACE` actions out of `A` although every reducer receives them at
+  runtime; the Kotlin seed's `Reducer<State>` takes `Any` actions, so its type promises
+  nothing either way. `combineReducers` keeps BankaiUDF's *sequential* semantics, not
   redux.js's keyed ones. The JVM-only pieces have no JS counterpart and weren't ported:
   `createSameThreadEnforcedStore`, thread utilities, the coroutine `createFlow`, the
   Combine schedulers and the deprecated aliases.

@@ -6,7 +6,31 @@
  */
 
 export type Action = unknown;
-export type Reducer<S, A = Action> = (state: S, action: A) => S;
+
+/** Dispatched once when a store is created, so every reducer returns its initial state. */
+export const INIT: unique symbol = Symbol("@@bankai/INIT");
+/** Dispatched when a store's reducer is replaced. */
+export const REPLACE: unique symbol = Symbol("@@bankai/REPLACE");
+
+/** The actions a store dispatches to its own reducer: `INIT` on creation, `REPLACE` on `replaceReducer`. */
+export type InternalAction = typeof INIT | typeof REPLACE;
+
+/** Whether `action` is one of the store's own actions, `INIT` or `REPLACE`. */
+export function isInternalAction(action: unknown): action is InternalAction {
+  return action === INIT || action === REPLACE;
+}
+
+/**
+ * Computes the next state. Besides the store's actions `A`, a reducer receives the
+ * store's own {@link InternalAction}s (`INIT`, `REPLACE`), so its action parameter is
+ * typed `A | InternalAction` and a reducer that doesn't handle them won't compile:
+ *
+ * ```ts
+ * const balance: Reducer<number, { amount: number }> = (state, action) =>
+ *   isInternalAction(action) ? state : state + action.amount;
+ * ```
+ */
+export type Reducer<S, A = Action> = (state: S, action: A | InternalAction) => S;
 export type Dispatcher<A = Action> = (action: A) => unknown;
 export type StoreSubscriber = () => void;
 export type StoreSubscription = () => void;
@@ -25,11 +49,6 @@ export type StoreEnhancer<S, A = Action> = (create: StoreCreator<S, A>) => Store
 export type Middleware<S, A = Action> = (
   store: Store<S, A>,
 ) => (next: Dispatcher<A>) => (action: A) => unknown;
-
-/** Dispatched once when a store is created, so every reducer returns its initial state. */
-export const INIT: unique symbol = Symbol("@@bankai/INIT");
-/** Dispatched when a store's reducer is replaced. */
-export const REPLACE: unique symbol = Symbol("@@bankai/REPLACE");
 
 /** Whether `action` can be dispatched to a bare store: anything but a function. */
 export function isPlainAction(action: unknown): boolean {
@@ -87,7 +106,7 @@ export function createStore<S, A = Action>(
     };
   };
 
-  const dispatch = (action: A): unknown => {
+  const dispatch = (action: A | InternalAction): unknown => {
     if (!isPlainAction(action)) {
       throw new TypeError("Actions must not be functions. Use custom middleware (e.g. a thunk) for async actions.");
     }
@@ -113,19 +132,20 @@ export function createStore<S, A = Action>(
     subscribe,
     replaceReducer(next: Reducer<S, A>): void {
       currentReducer = next;
-      store.dispatch(REPLACE as A);
+      dispatch(REPLACE);
     },
     get state(): S {
       return getState();
     },
   };
 
-  store.dispatch(INIT as A);
+  dispatch(INIT);
   return store;
 }
 
 /**
- * Runs `reducers` in sequence, each receiving the state the previous one returned.
+ * Runs `reducers` in sequence, each receiving the state the previous one returned and
+ * the same action, the store's {@link InternalAction}s included.
  * This is BankaiUDF's semantics, not redux.js's keyed `combineReducers`.
  */
 export function combineReducers<S, A = Action>(...reducers: Reducer<S, A>[]): Reducer<S, A> {

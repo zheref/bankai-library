@@ -29,3 +29,7 @@ All notable changes to `@zheref/bankai-core`. Tags are `js/vX.Y.Z`.
   the store exists. Calling it while middleware is being constructed still throws. The
   enhanced store is a new object; the store's own `INIT` and `REPLACE` go straight to
   the reducer and never pass through middleware.
+- A reducer's action parameter includes the store's own actions:
+  `Reducer<S, A>` is `(state: S, action: A | InternalAction) => S`, with the new
+  `InternalAction` type (`typeof INIT | typeof REPLACE`) and `isInternalAction` guard.
+  A reducer that doesn't handle `INIT` and `REPLACE` no longer compiles.

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   INIT,
   REPLACE,
+  type InternalAction,
   type Middleware,
   type Reducer,
   type Thunk,
@@ -10,14 +11,15 @@ import {
   compose,
   createStore,
   createThunkMiddleware,
+  isInternalAction,
   middleware,
 } from "../src/udf/index.js";
 
 type Counter = { count: number; log: string[] };
-type CounterAction = { type: "inc"; by: number } | { type: "reset" } | typeof INIT | typeof REPLACE;
+type CounterAction = { type: "inc"; by: number } | { type: "reset" };
 
 const counter: Reducer<Counter, CounterAction> = (state, action) => {
-  if (typeof action === "symbol") return { ...state, log: [...state.log, action.description ?? ""] };
+  if (isInternalAction(action)) return { ...state, log: [...state.log, action.description ?? ""] };
   switch (action.type) {
     case "inc":
       return { ...state, count: state.count + action.by };
@@ -70,6 +72,50 @@ describe("createStore", () => {
     const store = createStore(counter, { count: 0, log: [] });
     store.replaceReducer(counter);
     expect(store.state.log).toEqual(["@@bankai/INIT", "@@bankai/REPLACE"]);
+  });
+});
+
+describe("internal actions", () => {
+  type Deposit = { amount: number };
+
+  it("are part of every reducer's input type, so a reducer must handle them", () => {
+    // @ts-expect-error -- `a` may be INIT or REPLACE, which have no `amount`.
+    const careless: Reducer<number, Deposit> = (s, a) => s + a.amount;
+    // @ts-expect-error -- a reducer that only accepts `Deposit` can't be a store's reducer.
+    const rejected = () => createStore((s: number, a: Deposit) => s + a.amount, 0);
+    const internal: InternalAction[] = [INIT, REPLACE];
+    expect([careless, rejected, internal]).toHaveLength(3);
+  });
+
+  it("reach the reducer on creation and on replacement, and the guard recognises them", () => {
+    const received: unknown[] = [];
+    const balance: Reducer<number, Deposit> = (s, a) => {
+      received.push(a);
+      return isInternalAction(a) ? s : s + a.amount;
+    };
+    const store = createStore(balance, 10);
+    store.dispatch({ amount: 5 });
+    store.replaceReducer(balance);
+    expect(store.state).toBe(15);
+    expect(received).toEqual([INIT, { amount: 5 }, REPLACE]);
+    expect([INIT, REPLACE, Symbol("@@bankai/INIT"), "INIT", { amount: 1 }, undefined].map(isInternalAction)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("are passed to every reducer combineReducers runs", () => {
+    const seen: unknown[] = [];
+    const first: Reducer<number, Deposit> = (s, a) => (seen.push(a), isInternalAction(a) ? s : s + a.amount);
+    const second: Reducer<number, Deposit> = (s, a) => (seen.push(a), isInternalAction(a) ? s : s * 2);
+    const store = createStore(combineReducers(first, second), 1);
+    store.dispatch({ amount: 1 });
+    expect(store.state).toBe(4);
+    expect(seen).toEqual([INIT, INIT, { amount: 1 }, { amount: 1 }]);
   });
 });
 

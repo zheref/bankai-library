@@ -19,7 +19,7 @@ npm install @zheref/bankai-core
 | Import | Contents |
 | --- | --- |
 | `@zheref/bankai-core` | `Repository` / `RepositoryFlow` (local-first fetch, merging remote snapshots by `updatedAt`), `FeatureFlag` + `InMemoryFeatureFlagService`, `ListGroup`, `OpStack`, `Duration` / `readable` / date helpers, collection and string helpers, `Binding`. |
-| `@zheref/bankai-core/udf` | A Redux-style store: `createStore`, `applyMiddleware`, `combineReducers` (sequential), `compose`, `middleware`, `createThunkMiddleware`. |
+| `@zheref/bankai-core/udf` | A Redux-style store: `createStore`, `applyMiddleware`, `combineReducers` (sequential), `compose`, `middleware`, `createThunkMiddleware`, `isInternalAction`. |
 
 ```ts
 import { Repository, readable, Duration } from "@zheref/bankai-core";
@@ -38,9 +38,17 @@ readable(Duration.weeks(20)); // "4 months"
 ```
 
 ```ts
-import { createStore, applyMiddleware, createThunkMiddleware } from "@zheref/bankai-core/udf";
+import { type Reducer, createStore, isInternalAction } from "@zheref/bankai-core/udf";
 
-const store = createStore(reducer, initialState, applyMiddleware(createThunkMiddleware()));
+type Deposit = { amount: number };
+
+// Reducers also receive the store's own INIT and REPLACE actions, and their type says
+// so: leave out the isInternalAction check and this doesn't compile.
+const balance: Reducer<number, Deposit> = (state, action) =>
+  isInternalAction(action) ? state : state + action.amount;
+
+const store = createStore(balance, 0);
+store.dispatch({ amount: 5 });
 ```
 
 ## Versioning and release
