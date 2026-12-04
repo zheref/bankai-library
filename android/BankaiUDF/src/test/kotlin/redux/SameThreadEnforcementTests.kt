@@ -87,4 +87,27 @@ class SameThreadEnforcementTests {
         store.dispatch(Increment)
         assertEquals(1, leaked.getState())
     }
+
+    @Test
+    fun anotherThreadWithTheSameNameIsRefused() {
+        var created: Store<Int>? = null
+        thread(name = "store-owner") { created = createSameThreadEnforcedStore(counter, 0) }.join()
+        val store = assertNotNull(created)
+
+        // A different thread that only shares the name used to pass the check.
+        assertIs<IllegalStateException>(onThread(name = "store-owner") { store.getState() })
+        assertIs<IllegalStateException>(onThread(name = "store-owner") { store.dispatch(Increment) })
+    }
+
+    @Test
+    fun renamingTheCreatingThreadDoesNotLockItOut() {
+        val failure = onThread(name = "before-rename") {
+            val store = createSameThreadEnforcedStore(counter, 0)
+            Thread.currentThread().name = "after-rename"
+
+            store.dispatch(Increment) // used to throw: the name no longer matched
+            check(store.getState() == 1) { "state was ${store.getState()}" }
+        }
+        assertNull(failure)
+    }
 }

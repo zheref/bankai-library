@@ -3,7 +3,7 @@ description = "Unidirectional-data-flow primitives of the Bankai library (Redux-
 
 dependencies {
     // The seed declared this compileOnly, which leaves the runtime classpath to the
-    // consumer; BankaiUDF calls BankaiCore at runtime (getThreadName, isPlainObject), so
+    // consumer; BankaiUDF calls BankaiCore at runtime (isPlainObject), so
     // the published artifact declares it as a real dependency.
     "implementation"(project(":BankaiCore"))
     // api: Flow and Job appear in createFlow's public signature.

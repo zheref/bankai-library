@@ -1,12 +1,11 @@
 package io.zheref.bankai.udf.redux
 
-import io.zheref.bankai.core.utils.getThreadName
-import io.zheref.bankai.core.utils.stripCoroutineName
-
 /**
  * Creates a Redux store that can only be accessed from the same thread.
  * Any call to the store's functions called from a thread other than thread
- * from which it was created will throw an IllegalStateException.
+ * from which it was created will throw an IllegalStateException. "The thread" is
+ * the creating `Thread` object itself, not its name: another thread with the same
+ * name is refused, and renaming the creating thread does not lock it out.
  *
  * Most use cases will want to use [createThreadSafeStore] or [createStore]
  * More details:   TODO add documentation link
@@ -18,15 +17,20 @@ public fun <State> createSameThreadEnforcedStore(
     preloadedState: State,
     enhancer: StoreEnhancer<State>? = null
 ): Store<State> {
-    val storeThreadName = stripCoroutineName(getThreadName())
-    fun isSameThread() = stripCoroutineName(getThreadName()) == storeThreadName
-    fun checkSameThread() = check(isSameThread()) {
-        """
-      |You may not call the store from a thread other than the thread on which it was created.
-      |This includes: getState(), dispatch(), subscribe(), and replaceReducer()
-      |This store was created on: '$storeThreadName' and current
-      |thread is '${getThreadName()}'
-        """.trimMargin()
+    // The creating thread itself, compared by identity: a name is mutable and need not be
+    // unique, so it is kept for the error message only.
+    val storeThread = Thread.currentThread()
+    val storeThreadName = storeThread.name
+    fun checkSameThread() {
+        val current = Thread.currentThread()
+        check(current === storeThread) {
+            """
+          |You may not call the store from a thread other than the thread on which it was created.
+          |This includes: getState(), dispatch(), subscribe(), and replaceReducer()
+          |This store was created on: '$storeThreadName' and current
+          |thread is '${current.name}'
+            """.trimMargin()
+        }
     }
 
     // The enhancer builds on a store that is already checked, so the store it hands to
