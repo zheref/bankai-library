@@ -59,6 +59,7 @@ export class ListGroup<Element, Key extends GroupKey = string> {
     return this.title ?? describe(this.key);
   }
 
+  /** The element at `index`, or `undefined` when `index` isn't an in-bounds integer. */
   at(index: number): Element | undefined {
     return this.elements[index];
   }
@@ -67,9 +68,12 @@ export class ListGroup<Element, Key extends GroupKey = string> {
     this.elements.push(element);
   }
 
-  /** Removes and returns the element at `index`; throws when out of bounds. */
+  /**
+   * Removes and returns the element at `index`. Throws a `RangeError`, leaving the group
+   * untouched, when `index` isn't an integer (`NaN`, `0.5`, `Infinity`) or is out of bounds.
+   */
   removeAt(index: number): Element {
-    if (index < 0 || index >= this.elements.length) {
+    if (!Number.isInteger(index) || index < 0 || index >= this.elements.length) {
       throw new RangeError(`index ${index} is out of bounds for a group of ${this.count}`);
     }
     return this.elements.splice(index, 1)[0] as Element;

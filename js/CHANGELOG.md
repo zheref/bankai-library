@@ -20,3 +20,6 @@ All notable changes to `@zheref/bankai-core`. Tags are `js/vX.Y.Z`.
 - Negative durations read as a sign before the absolute value: `digitalDuration(-65)` is
   `"-01:05"` and `readable(-65)` is `"-1 minute"`. A count that rounds to 0 carries no
   sign. The Swift original prints `-1:-5` here; PROVENANCE.md lists the difference.
+- `ListGroup.removeAt` throws a `RangeError` and leaves the group untouched for any index
+  that isn't an in-bounds integer, `NaN` and fractions included (`splice` would otherwise
+  truncate `0.5` or `NaN` to `0` and remove the first element).

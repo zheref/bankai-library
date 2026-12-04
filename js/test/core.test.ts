@@ -170,6 +170,8 @@ describe("collections — ported from CollectionTests.kt and Collections+Extensi
     expect(safeAt([1, 2], 1)).toBe(2);
     expect(safeAt([1, 2], 2)).toBeUndefined();
     expect(safeAt([1, 2], -1)).toBeUndefined();
+    expect(safeAt([1, 2], 0.5)).toBeUndefined();
+    expect(safeAt([1, 2], Number.NaN)).toBeUndefined();
     expect(firstN([1, 2, 3], 2)).toEqual([1, 2]);
     expect(firstN([1, 2, 3], 5)).toEqual([1, 2, 3]);
     expect(firstN([1, 2, 3], 0)).toEqual([]);
@@ -203,6 +205,22 @@ describe("ListGroup", () => {
     const printable = new ListGroup({ printableDescription: "Week 1" }, [] as number[]);
     expect(printable.displayName).toBe("Week 1");
     expect(printable.isEmpty).toBe(true);
+  });
+
+  it("rejects non-integer indices in removeAt without mutating the group", () => {
+    const group = new ListGroup("today", ["a", "b"]);
+    for (const index of [Number.NaN, 0.5, -0.5, Number.POSITIVE_INFINITY, -1, 2]) {
+      expect(() => group.removeAt(index)).toThrow(RangeError);
+    }
+    expect(group.elements).toEqual(["a", "b"]);
+    expect(() => new ListGroup("empty", [] as string[]).removeAt(Number.NaN)).toThrow(RangeError);
+  });
+
+  it("reads non-integer indices in at() as absent", () => {
+    const group = new ListGroup("today", ["a", "b"]);
+    expect(group.at(0.5)).toBeUndefined();
+    expect(group.at(Number.NaN)).toBeUndefined();
+    expect(group.at(1)).toBe("b");
   });
 });
 
