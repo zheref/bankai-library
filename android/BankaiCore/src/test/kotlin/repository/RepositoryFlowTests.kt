@@ -3,6 +3,7 @@ package repository
 import io.zheref.bankai.core.repository.RepoSnapshot
 import io.zheref.bankai.core.repository.RepoSyncError
 import io.zheref.bankai.core.repository.RepositoryFlow
+import io.zheref.bankai.core.repository.SnapshotReceiver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -319,6 +320,53 @@ class RepositoryFlowTests {
         assertIs<RepoSyncError.FailedRetrieving>(failures.single())
         assertEquals(true, duringFailure)
         assertFalse(job.isCancelled)
+    }
+
+    // A collector that stops early (first()) ends the run: the snapshots still buffered are
+    // discarded, and a receiver the body kept ignores every later call instead of throwing
+    // or piling up snapshots nobody will collect.
+    @Test
+    fun testStoppingEarlyDiscardsBufferedSnapshotsAndIgnoresARetainedReceiver() = runTest {
+        var retained: SnapshotReceiver<Int>? = null
+        val flow = RepositoryFlow<Int> { receiver ->
+            retained = receiver
+            receiver.sendLocal(1)
+            receiver.sendRemote(2, "a", hold = true)
+            receiver.sendRemote(3, "b", hold = true)
+            awaitCancellation()
+        }
+
+        assertEquals(RepoSnapshot.Local(1), flow.snapshots().first())
+        val receiver = assertIs<RepositoryFlow.ChannelReceiver<Int>>(retained)
+        assertTrue(receiver.isDrained, "the buffered snapshots were kept")
+
+        repeat(1_000) { receiver.sendRemote(it, "late", hold = true) }
+        receiver.sendLocal(0)
+        receiver.fail(RepoSyncError.FailedPulling(IllegalStateException("late")))
+        receiver.giveUp()
+        assertTrue(receiver.isDrained, "late sends were kept")
+    }
+
+    // Every way a collection ends leaves its channel drained.
+    @Test
+    fun testEveryEndOfACollectionDrainsItsChannel() = runTest {
+        val receivers = mutableListOf<SnapshotReceiver<Int>>()
+        val completing = RepositoryFlow<Int> { receivers += it; it.sendLocal(1); it.sendRemote(2, "a") }
+        val failing = RepositoryFlow<Int> { receivers += it; it.sendLocal(1); throw IllegalStateException("x") }
+        val cancelled = RepositoryFlow<Int> { receivers += it; it.sendLocal(1); awaitCancellation() }
+
+        completing.snapshots().toList()
+        assertFailsWith<RepoSyncError.FailedRetrieving> { failing.snapshots().toList() }
+        val collecting = launch { cancelled.snapshots().collect {} }
+        advanceUntilIdle()
+        collecting.cancelAndJoin()
+
+        assertEquals(3, receivers.size)
+        for (receiver in receivers) {
+            assertTrue(assertIs<RepositoryFlow.ChannelReceiver<Int>>(receiver).isDrained)
+            receiver.sendRemote(9, "late", hold = true)
+            assertTrue((receiver as RepositoryFlow.ChannelReceiver<Int>).isDrained)
+        }
     }
 
     // The collector's own cancellation is still never reported as a failure, even when the

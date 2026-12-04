@@ -39,7 +39,9 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
     JVM error from a source (`VirtualMachineError`, `ThreadDeath`, `LinkageError`)
     propagates unwrapped, never as a `RepoSyncError`; a `RepositoryFlow` body that
     cancels only its own coroutine fails the run with `RepoSyncError.FailedRetrieving`
-    instead of leaving the collector waiting; `RepositoryFlow.hasCompleted`
+    instead of leaving the collector waiting; once a collection ends, however it ends
+    (`first()` included), its buffered snapshots are dropped and a `SnapshotReceiver` the
+    body kept ignores every later call; `RepositoryFlow.hasCompleted`
     reads `true` inside `onCompletion` and `onFailure`.
 - Tests for BankaiUDF's Redux core (`createStore`, typed and same-thread-enforced stores,
   `applyMiddleware`, `combineReducers`, `compose`, thunks), which shipped untested.

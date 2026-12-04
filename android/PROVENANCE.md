@@ -171,7 +171,10 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   when the collector stops or the run completes, where Swift and TypeScript let it run
   on; the collector waits for it, so a body must cooperate with cancellation. The
   `SnapshotReceiver` is handed to the body only: `RepositoryFlow` doesn't implement it,
-  as the Swift and TypeScript ones do.
+  as the Swift and TypeScript ones do. However a collection ends (completed, failed,
+  cancelled, or stopped early by `first()`), its buffered snapshots are dropped and its
+  receiver ignores every later call, without throwing and without keeping the data, so a
+  body that kept the receiver cannot fill a channel nobody reads.
 - **Cancellation is never a `RepoSyncError`.** In `RepositoryFlow`, the collector's own
   cancellation is never wrapped; any other exception escaping the body (a timeout
   included) fails the run, and so does the `CancellationException` of a body that

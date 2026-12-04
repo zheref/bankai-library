@@ -3,7 +3,6 @@ package io.zheref.bankai.core.repository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -48,7 +47,10 @@ public sealed interface RepoSnapshot<out T> {
 
 /**
  * The sending side of one run of a [RepositoryFlow], handed to the flow's body. Every
- * call after that run has completed or failed is ignored. Safe to call from any thread.
+ * call after that run has completed or failed, or after its collection has ended (the
+ * collector was cancelled or stopped early, as `first()` does), is ignored: it neither
+ * throws nor keeps the data, so a body may keep its receiver past the run. Safe to call
+ * from any thread.
  */
 public interface SnapshotReceiver<in T> {
     /** Sends a local snapshot. Completes the run when only a local snapshot is expected. */
@@ -211,23 +213,30 @@ public class RepositoryFlow<T>(
                     }
                 }
             } finally {
+                // However the collection ends (completed, failed, cancelled or stopped
+                // early), drop what is still buffered and refuse every later send, so a
+                // receiver the body kept cannot fill a channel nobody reads.
+                receiver.discard()
                 // Waits for the body: see the class documentation on cancellation.
                 producer.cancel()
             }
         }
     }
 
-    private sealed interface Event<out T> {
+    internal sealed interface Event<out T> {
         class Snapshot<out T>(val snapshot: RepoSnapshot<T>) : Event<T>
         class Failure(val error: RepoSyncError) : Event<Nothing>
         object Complete : Event<Nothing>
     }
 
-    private class ChannelReceiver<T>(
-        private val events: SendChannel<Event<T>>,
+    internal class ChannelReceiver<T>(
+        private val events: Channel<Event<T>>,
         private val onlyLocalExpected: Boolean,
     ) : SnapshotReceiver<T> {
         private var finished = false
+
+        /** Whether the channel holds nothing and will never hold anything again. */
+        internal val isDrained: Boolean get() = events.isClosedForReceive
 
         @Synchronized
         override fun sendLocal(data: T) {
@@ -251,6 +260,13 @@ public class RepositoryFlow<T>(
         @Synchronized
         override fun fail(error: RepoSyncError) {
             if (!finished) finish(Event.Failure(error))
+        }
+
+        /** Ends the run for good: buffered events are dropped, every later call ignored. */
+        @Synchronized
+        fun discard() {
+            finished = true
+            events.cancel()
         }
 
         private fun finish(event: Event<T>) {
