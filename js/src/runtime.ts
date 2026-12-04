@@ -9,6 +9,8 @@
 interface HostGlobals {
   queueMicrotask(callback: () => void): void;
   readonly crypto: { randomUUID(): string };
+  setTimeout(callback: () => void, delayMs: number): unknown;
+  clearTimeout(handle: unknown): void;
 }
 
 /** `globalThis`, typed with only the host globals the package uses. Read at call time. */

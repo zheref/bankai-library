@@ -17,7 +17,7 @@ npm install <package>
 
 | Import | Contents |
 | --- | --- |
-| `<package>` | `Repository` / `RepositoryFlow` (local-first fetch, merging remote snapshots by `updatedAt`), `FeatureFlag` + `InMemoryFeatureFlagService`, `ListGroup`, `OpStack`, `Duration` / `readable` / date helpers, collection and string helpers, `Binding`. |
+| `<package>` | `Repository` / `RepositoryFlow` (local-first fetch, merging remote snapshots by `updatedAt`), `FeatureFlag` + `InMemoryFeatureFlagService`, `ListGroup`, `OpStack`, `Duration` / `readable` / date helpers, collection and string helpers, `Binding`, timed data (`secondsCounter`, `countdown`, `dateFlow` on an injectable `TimerScheduler`), `createFlow` (a callback producer as an async iterator). |
 | `<package>/udf` | A Redux-style store: `createStore`, `applyMiddleware`, `combineReducers` (sequential), `compose`, `middleware`, `createThunkMiddleware` (typed `ThunkDispatch`), `isInternalAction`. |
 
 ```ts
@@ -34,6 +34,42 @@ repository
 // or: for await (const snapshot of repository.fetch().snapshots()) { … }
 
 readable(Duration.weeks(20)); // "4 months"
+```
+
+Timed data are single-use async iterators: nothing runs until you iterate, and leaving the
+loop, calling `return()` or aborting an `AbortSignal` cancels the timer at once — even
+while a `next()` is waiting, which then settles with `{ done: true }`. Pass a `scheduler`
+(or use fake timers) to test them without waiting.
+
+```ts
+import { countdown, dateFlow, secondsCounter } from "<package>";
+
+for await (const left of countdown(10)) renderTimer(left); // 9, 8, … 0, one a second
+
+const controller = new AbortController();
+for await (const now of dateFlow({ signal: controller.signal })) renderClock(now);
+// elsewhere: controller.abort() ends the loop quietly
+
+secondsCounter(90, { continuingFrom: 30 }); // 31, 32, … 120
+```
+
+`createFlow` turns any callback producer into the same kind of stream. Values wait in a
+buffer (unbounded unless you pass `bufferSize`) until the loop asks for them, and the
+teardown you return runs once, whenever the flow ends — including a `return()` while a
+`next()` waits on a silent producer. A teardown that throws is re-thrown asynchronously
+(reported as uncaught), never into your producer or the abort, and the flow still ends:
+
+```ts
+import { createFlow } from "<package>";
+
+const messages = createFlow<string>((send) => {
+  const socket = new WebSocket(url);
+  socket.onmessage = (event) => send({ type: "value", value: String(event.data) });
+  socket.onclose = () => send({ type: "complete" });
+  socket.onerror = () => send({ type: "failure", error: new Error("socket error") });
+  return () => socket.close();
+});
+for await (const message of messages) handle(message); // `break` closes the socket
 ```
 
 ```ts
@@ -82,6 +118,9 @@ cd js
 npm ci --ignore-scripts   # what CI runs; no dependency needs its install script
 npm run typecheck && npm test && npm run build
 ```
+
+Developing needs Node 20.19+, 22.12+ or 24+: the test runner (vitest 4) brings in vite 8,
+whose `engines` start there. Using the package needs only Node 20+.
 
 Where each module was ported from, and every deliberate difference:
 [PROVENANCE.md](PROVENANCE.md). Third-party notices: [NOTICE.md](NOTICE.md).

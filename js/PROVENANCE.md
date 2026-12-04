@@ -23,6 +23,8 @@ libraries**, so every supported stack has a version of the same primitives:
 | `collections.ts` | zheref/BankaiCore `Collections+Extensions.swift`; zheref/BankaiAndroid `utils/Collections.kt` | `b056f5c`, `abe302d` |
 | `strings.ts` | zheref/BankaiAndroid `utils/Strings.kt`; BankaiCore `String.randomUUID` | `abe302d`, `b056f5c` |
 | `binding.ts` | zheref/BankaiAndroid `parity/Standard.kt` (`ZBinding`) | `abe302d` |
+| `timedData.ts` | zheref/BankaiCore `TimedData.swift` (`Int`/`TimeInterval.secondsCounter`, `TimeInterval.countdown`, `Date.flow`); zheref/Bankai `Kotlin/BankaiReactive/primitives/IntExtensions.kt` (`Int.secondsCounter`) | `b056f5c`, `c8ee02b` |
+| `flow.ts` | zheref/BankaiAndroid `BankaiUDF/src/main/kotlin/rx/Convenience.kt` (`createFlow`, `ZEvent`); zheref/BankaiCore `TimedData.swift` (`AnyPublisher.create`) | `abe302d`, `b056f5c` |
 | `udf/index.ts` | zheref/BankaiAndroid `BankaiUDF/src/main/kotlin/redux/*.kt` (adapted from ReduxKotlin, MIT; see [NOTICE.md](NOTICE.md)) | `abe302d` |
 
 The tests port the seeds' own suites where they exist (`StandardExtensionsTests.swift`,
@@ -85,7 +87,43 @@ had a defect, the port fixes it rather than copy it:
   included), like redux-thunk's `ThunkDispatch`, while reducers still see only actions.
   The Kotlin seed's `Dispatcher` takes `Any`. `combineReducers` keeps BankaiUDF's *sequential* semantics, not
   redux.js's keyed ones. The JVM-only pieces have no JS counterpart and weren't ported:
-  `createSameThreadEnforcedStore`, thread utilities, the coroutine `createFlow`, the
-  Combine schedulers and the deprecated aliases.
+  `createSameThreadEnforcedStore`, thread utilities, the Combine schedulers and the
+  deprecated aliases. (`createFlow` was on this list as coroutine-only; it is now
+  ported, below.)
+
+- **Timed data** (`timedData.ts`): Combine publishers become lazy, single-use async
+  iterators (`CancellableAsyncIterator`); the Swift `RunLoop` parameter becomes an
+  injectable `TimerScheduler` (`now` + `schedule`) plus an `AbortSignal`. The signal,
+  the consumer's `return()` and its `throw()` each end the stream quietly and cancel the
+  armed timer at once, as cancelling a Combine subscription does. The signal is typed
+  structurally (`AbortSignalLike`), and the timers go through `runtime.ts`, so the build
+  still needs neither the DOM lib nor `@types/node`. Timing follows Swift, not Kotlin:
+  the first value arrives one second in and the stream ends on the last value (Kotlin's
+  `secondsCounter` emits `1` at once and waits a further second before completing).
+  Ticks keep Foundation `Timer`'s fixed grid and skip the grid points a slow consumer
+  missed, so nothing is buffered. Swift's `Int` and `TimeInterval` counters merge into
+  one `secondsCounter(seconds, { continuingFrom })` (Swift's `contiuingFrom` typo is not
+  carried over), and `Date.flow` is `dateFlow()`. A negative or non-finite duration
+  throws a `RangeError` where Swift's `prefix` would trap (negative) or `Int(_:)` would
+  crash (non-finite).
+- **`createFlow`** (`flow.ts`): the first port skipped it as a coroutine-only piece, but
+  what it does — turn a callback producer into a stream with a teardown — is exactly
+  what an event listener, socket or callback API needs to become an async iterator, and
+  the platform has no portable built-in for it (`events.on` is Node-only). So it is
+  ported as a lazy, single-use async iterator, and `ZEvent` becomes `FlowEvent` (`value`
+  / `complete` / `failure`). Differences: the buffer is unbounded by default (Kotlin's
+  `callbackFlow` holds 64 and `trySend` silently drops past that; the bound is opt-in
+  here through `bufferSize`, with the same drop-newest overflow), and `send` returns
+  whether the event was accepted. As in Kotlin's `awaitClose`, the teardown runs once
+  whenever the flow ends — completion, failure, consumer exit (`break`, `return()` or
+  `throw()`, which take effect even while a `next()` waits) or abort — where Swift's
+  `create` cancels only on a cancelled subscription. A collector that throws before the
+  flow ended fails the flow; one that throws after it already sent `complete` or
+  `failure` leaves that ending as delivered, and its error is re-thrown asynchronously
+  (reported as uncaught). A teardown that throws is reported the same way, never into
+  the producer's `send`, the abort dispatch or the consumer's `return()`, and the flow
+  still ends. This follows `RepositoryFlow`'s rule for a handler that throws. The
+  collector is synchronous (Kotlin's is `suspend`); an async producer starts its work
+  inside it.
 
 No employer or client code or data is in this package.
