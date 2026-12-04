@@ -5,7 +5,7 @@ Seeded on 2026-11-22 for [zheref/hatsu#618](https://github.com/zheref/hatsu/issu
 | Module | Seed source | Commit | Notes |
 | --- | --- | --- | --- |
 | `BankaiCore` | [zheref/BankaiAndroid](https://github.com/zheref/BankaiAndroid) `BankaiCore/src` | `abe302d` (2026-08-09) | Sources and tests copied, then adapted: one bug fix (below). |
-| `BankaiUDF` | [zheref/BankaiAndroid](https://github.com/zheref/BankaiAndroid) `BankaiUDF/src` | `abe302d` (2026-08-09) | Sources and tests copied, then adapted: package references repointed from upstream `org.reduxkotlin` to `io.zheref.bankai.udf.redux`, and two bug fixes (below). The Redux core is adapted MIT code; see [NOTICE.md](NOTICE.md). |
+| `BankaiUDF` | [zheref/BankaiAndroid](https://github.com/zheref/BankaiAndroid) `BankaiUDF/src` | `abe302d` (2026-08-09) | Sources and tests copied, then adapted: package references repointed from upstream `org.reduxkotlin` to `io.zheref.bankai.udf.redux`, and six bug fixes (below). The Redux core is adapted MIT code; see [NOTICE.md](NOTICE.md). |
 
 zheref/BankaiAndroid is the flattened, Android-only extraction of the polyglot
 [zheref/Bankai](https://github.com/zheref/Bankai) monorepo (`Kotlin/BankaiCore`,
@@ -24,7 +24,7 @@ package's scope and stay in zheref/Bankai.
   released `bankaiVersion` (see `gradle.properties`).
 - **`BankaiUDF` → `BankaiCore` is now a real dependency.** The seed had it `compileOnly`,
   which left BankaiCore off a consumer's runtime classpath even though
-  `createSameThreadEnforcedStore` and `createStore` call it. The published POM now
+  `createStore` calls it (`isPlainObject`). The published POM now
   declares it.
 - **Gradle wrapper regenerated, not copied.** The seed's `gradle-wrapper.jar` didn't match
   the published checksum for its declared Gradle 8.4, so it was dropped. The wrapper was
@@ -58,6 +58,23 @@ package's scope and stay in zheref/Bankai.
     return when already unsubscribed, so a second call reached `removeAt(-1)` and threw,
     or removed another registration of the same listener. A second call is now a no-op
     (`UnsubscribeTests`, across all four store variants).
+  - `createSameThreadEnforcedStore` (BankaiUDF, `redux/CreateSameThreadEnforcedStore.kt`)
+    applied its enhancer to the unchecked base store, so the store `applyMiddleware` hands
+    to middleware, and the `dispatch` and `getState` the thunk middleware hands to thunks,
+    ran unchecked from any thread. The enhancer now builds on a thread-checked store, and
+    the outer check on every public call stays (`SameThreadEnforcementTests`).
+  - The same store compared thread names (with the `@coroutine#n` suffix stripped): a
+    second thread with the same name passed, and renaming the creating thread locked it
+    out. It now compares the creating `Thread` by identity and keeps the name for the
+    error message only (`SameThreadEnforcementTests`).
+  - The same store returned the base store's unsubscribe function unchecked, so it could
+    mutate the listener lists from another thread. It is now checked as well
+    (`SameThreadEnforcementTests`).
+  - `createFlow` (BankaiUDF, `rx/Convenience.kt`) sent with `trySend` into
+    `callbackFlow`'s default 64-value buffer and ignored the result, so a fast producer
+    lost values and could still complete normally. The buffer is now unlimited, matching
+    the TypeScript port's default; a send can then fail only after the flow has ended,
+    and that value is dropped on purpose (`CreateFlowBufferTests`).
 - Inherited and left as-is: each module's `Main.kt` keeps its public `main()`;
   `ConvenienceTests` keeps a JUnit 4 `@get:Rule` that has no effect under JUnit Jupiter;
   and `createStore`'s "no dispatch while reducing" check stays commented out, so a
