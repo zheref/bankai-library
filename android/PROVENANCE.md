@@ -184,6 +184,7 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
 
 ## Not seeded
 
-- `zheref/bankai-core` (archived) is the legacy version of Hatsu/Nen, not a component
-  library. Nothing was taken from it (the maintainer's ruling, 2026-11-22).
+- The archived repository the epic's plan notes named as a seed is the legacy version of
+  Hatsu/Nen, not a component library. Nothing was taken from it (the maintainer's ruling,
+  2026-11-22).
 - No employer or client code or data is in this package.
