@@ -9,7 +9,9 @@ import kotlinx.coroutines.test.setMain
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 
-class MainDispatcherRule @OptIn(ExperimentalCoroutinesApi::class) constructor(
+// setMain and resetMain are experimental in kotlinx-coroutines-test.
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainDispatcherRule(
     val testDispatcher: TestDispatcher = UnconfinedTestDispatcher(),
 ) : TestWatcher() {
     override fun starting(description: Description) {
