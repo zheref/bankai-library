@@ -69,8 +69,8 @@ const TICK_MS = 1000;
 
 /**
  * A stream that delivers `valueAt(time, n)` for the `n`-th tick, `limit` times, on a
- * one-second grid anchored at the first `next()`. A timer is armed only while a `next()`
- * waits, and cancelled as soon as the stream ends.
+ * one-second grid anchored at the first `next()`, and ends with the last tick. A timer is
+ * armed only while a `next()` waits, and cancelled as soon as the stream ends.
  */
 function ticking<T>(
   limit: number,
@@ -94,11 +94,15 @@ function ticking<T>(
         deadline = Math.max(deadline + TICK_MS, nextGridPoint);
         delivered += 1;
         sink.value(valueAt(fired, delivered));
+        // A finite stream ends with its last tick, not on the request after it: a consumer
+        // that reads exactly `limit` values leaves no abort listener behind.
+        if (delivered >= limit) sink.complete();
       };
 
       return {
         demand() {
           if (cancel) return;
+          // Only a stream with no ticks at all (`limit` 0) gets here having delivered them all.
           if (delivered >= limit) {
             sink.complete();
             return;

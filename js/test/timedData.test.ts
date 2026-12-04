@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  type AbortSignalLike,
   type CancellableAsyncIterator,
+  type TimedDataOptions,
   type TimerScheduler,
   countdown,
   dateFlow,
@@ -55,6 +57,38 @@ function heldScheduler() {
     },
   };
   return { scheduler, armed };
+}
+
+/** A scheduler on a hand-advanced clock: `fireNext()` jumps to the next armed timer and fires it. */
+function steppedScheduler() {
+  let now = 0;
+  const armed = new Map<() => void, number>();
+  const scheduler: TimerScheduler = {
+    now: () => now,
+    schedule: (callback, delayMs) => {
+      armed.set(callback, now + delayMs);
+      return () => armed.delete(callback);
+    },
+  };
+  const fireNext = (): void => {
+    const [callback, at] = [...armed][0]!;
+    armed.delete(callback);
+    now = at;
+    callback();
+  };
+  return { scheduler, armed, fireNext };
+}
+
+/** An `AbortSignalLike` the test aborts by hand, counting the listeners it holds. */
+class HandSignal implements AbortSignalLike {
+  aborted = false;
+  readonly listeners = new Set<() => void>();
+  addEventListener(_type: "abort", listener: () => void): void {
+    this.listeners.add(listener);
+  }
+  removeEventListener(_type: "abort", listener: () => void): void {
+    this.listeners.delete(listener);
+  }
 }
 
 /** The system scheduler with every timer firing `offsetMs` late (or early, when negative). */
@@ -253,21 +287,7 @@ describe.each(timedStreams)("%s ending while a next() is pending", (_name, open)
   });
 
   it("break in a for-await loop leaves no timer scheduled", async () => {
-    let now = 0;
-    const armed = new Map<() => void, number>();
-    const scheduler: TimerScheduler = {
-      now: () => now,
-      schedule: (callback, delayMs) => {
-        armed.set(callback, now + delayMs);
-        return () => armed.delete(callback);
-      },
-    };
-    const fireNext = (): void => {
-      const [callback, at] = [...armed][0]!;
-      armed.delete(callback);
-      now = at;
-      callback();
-    };
+    const { scheduler, armed, fireNext } = steppedScheduler();
     const loop = (async () => {
       let seen = 0;
       for await (const _ of open(scheduler)) if (++seen === 2) break;
@@ -289,6 +309,45 @@ describe.each(timedStreams)("%s ending while a next() is pending", (_name, open)
     expect(await peek(stream.throw(reason))).toEqual(["rejected", reason]);
     expect(await peek(pending)).toEqual(["fulfilled", { done: true, value: undefined }]);
     expect(armed.size).toBe(0);
+  });
+});
+
+const finiteStreams: [string, (options: TimedDataOptions) => CancellableAsyncIterator<number>, number[]][] = [
+  ["secondsCounter", (options) => secondsCounter(3, options), [1, 2, 3]],
+  ["countdown", (options) => countdown(3, options), [2, 1, 0]],
+];
+
+describe.each(finiteStreams)("%s read by hand to its last value", (_name, open, expected) => {
+  it("completes with the last tick: no abort listener and no timer remain", async () => {
+    const { scheduler, armed, fireNext } = steppedScheduler();
+    const signal = new HandSignal();
+    const stream = open({ scheduler, signal });
+    const seen: number[] = [];
+    for (let n = 0; n < expected.length; n++) {
+      const pending = stream.next();
+      fireNext();
+      const result = await pending;
+      if (!result.done) seen.push(result.value);
+    }
+    expect(seen).toEqual(expected);
+    // No extra next(): the last tick alone ended the stream.
+    expect(signal.listeners.size).toBe(0);
+    expect(armed.size).toBe(0);
+    expect(await stream.next()).toEqual({ done: true, value: undefined });
+    expect(armed.size).toBe(0);
+  });
+
+  it("completes with the last tick on the system scheduler too", async () => {
+    const signal = new HandSignal();
+    const stream = open({ signal });
+    for (const value of expected) {
+      const pending = stream.next();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await pending).toEqual({ done: false, value });
+    }
+    expect(signal.listeners.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(await stream.next()).toEqual({ done: true, value: undefined });
   });
 });
 

@@ -35,6 +35,9 @@ All notable changes to `@zheref/bankai-core`. Tags are `js/vX.Y.Z`.
   completed or failed: values still buffered and a queued failure are discarded, and the
   next `next()` settles with `{ done: true }`. The abort listener stays attached until
   nothing is left to deliver or the consumer leaves, and is removed then.
+- `secondsCounter` and `countdown` end with their last value: the stream completes as
+  the last tick is delivered, so a consumer that reads exactly that many values by hand
+  leaves no abort listener or timer behind, without a further `next()`.
 - A `createFlow` teardown that throws, and a collector that throws after it already
   ended the flow, are re-thrown asynchronously (reported as uncaught), as a
   `RepositoryFlow` handler that throws is; neither reaches the producer, the abort
