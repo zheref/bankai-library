@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "$comment": "Reviewer-identity declaration for this library repository, read by `nen pr ready` (the CON-32 readiness gate). Copilot supplies the sole automated review round; a separate APPROVED review is not required, and the maintainer's human merge decision stays outside this automated verdict. `approval_policy: \"review-round-only\"` is what makes the empty `default_approvers` legal and is load-bearing in both directions: deleting it makes the loader refuse the empty approval set. PROVISIONAL VALUES (placeholders until the maintainer decides them): `delivery.author_pattern`, `delivery.head_ref_prefixes` and `delivery.labels` follow the single-maintainer convention used across the estate and must be re-checked once this repository declares its own branch template in nen/workflow.json. Nothing here names a package, a registry, a publish target, a workflow or a check: main carries no code and no CI yet, so there is deliberately nothing to watch (`checks.excluded` is empty and that is a decision). Add package-, registry- or workflow-specific entries only in a later change that introduces the thing they name. No secret, token or credential is read or named by this file.",
+  "reviewers": [
+    {
+      "name": "copilot",
+      "login_pattern": {
+        "pattern": "^(copilot|copilot-pull-request-reviewer(\\[bot\\])?)$",
+        "ignoreCase": true
+      }
+    }
+  ],
+  "approval_policy": "review-round-only",
+  "$approval_policy": "one of: required | review-round-only",
+  "default_approvers": [],
+  "base_reviewers": [
+    "copilot"
+  ],
+  "delivery": {
+    "$comment": "PLACEHOLDER values, to be confirmed by the maintainer: the author login and the head-ref prefixes (model-name prefixes of the {model}/{persona}/{descriptor} branch convention). `labels` is empty because this repository declares no delivery label.",
+    "author_pattern": {
+      "pattern": "^zheref$",
+      "ignoreCase": true
+    },
+    "head_ref_prefixes": [
+      "opus/",
+      "fable/",
+      "sonnet/",
+      "codex/"
+    ],
+    "labels": []
+  },
+  "checks": {
+    "$comment": "Empty on purpose: no check has been ruled out of the verdict, and main has no CI to rule on.",
+    "excluded": []
+  },
+  "round_policy": {
+    "$comment": "stallMinutes is read by nen pr ready; minRounds and maxRounds are read by the Hatsu skills and by nen pr request-reviews (request ceiling). All three are the estate defaults, provisional until the maintainer rules otherwise for this repository.",
+    "stallMinutes": 30,
+    "minRounds": 1,
+    "maxRounds": 3
+  },
+  "round_quorum": {
+    "$comment": "Copilot is the sole automated reviewer, so the quorum is one of it. Its login_pattern above is anchored to the bot's exact logins, as a quorum member's must be.",
+    "any_of": [
+      "copilot"
+    ],
+    "minimum": 1
+  }
+}
