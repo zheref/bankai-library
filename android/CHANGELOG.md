@@ -20,7 +20,10 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
   - `Instant.startOfDay`, `businessStartOfDay`, `Instant.todayAt`, `isWithinLast`,
     `isWithinNext`, `oneDayOut`, `hoursUponDay`, `minutesUponDay`, `digitalTime`;
     `Duration.readable`, `digitalDuration` (a negative duration reads as one `-` before
-    its absolute value, as in TypeScript), `inWhole` with `CalendarUnit`;
+    its absolute value, as in TypeScript), `inWhole` with `CalendarUnit` (floors exactly,
+    at the duration's full precision, as TypeScript's `convert()` does: one nanosecond
+    below zero is `-1` second; an infinite duration saturates to `Long.MAX_VALUE` or
+    `Long.MIN_VALUE`);
     `Int.weeks`, `Int.months`, `Int.years`; `List.first(n)`, `Iterable.bisect` and
     `Bisection`.
   - `Repository`, `RepositoryFlow` (`snapshots()` is a cold `Flow` that fetches afresh on

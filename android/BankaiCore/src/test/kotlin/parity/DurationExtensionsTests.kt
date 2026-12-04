@@ -15,6 +15,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.DurationUnit
 import kotlin.time.toDuration
 
@@ -79,6 +80,55 @@ class DurationExtensionsTests {
         assertEquals(4L, 29.days.inWhole(CalendarUnit.WEEK))
         assertEquals(12L, 362.days.inWhole(CalendarUnit.MONTH))
         assertEquals(-2L, (-1500).milliseconds.inWhole(CalendarUnit.SECOND))
+    }
+
+    // Floors at nanosecond precision, as the TypeScript convert() floors: a fraction below
+    // a unit boundary, however small, counts down to the next unit.
+    @Test
+    fun testInWholeFloorsSubMillisecondNegativeFractions() {
+        assertEquals(-1L, (-1).nanoseconds.inWhole(CalendarUnit.SECOND))
+        assertEquals(-1L, (-999_999).nanoseconds.inWhole(CalendarUnit.SECOND))
+        assertEquals(-1L, (-1).seconds.inWhole(CalendarUnit.SECOND)) // on the boundary
+        assertEquals(-2L, ((-1).seconds - 1.nanoseconds).inWhole(CalendarUnit.SECOND))
+        assertEquals(-1L, (-1).nanoseconds.inWhole(CalendarUnit.WEEK))
+        assertEquals(-1L, (-1).hours.inWhole(CalendarUnit.HOUR))
+        assertEquals(-2L, ((-1).hours - 1.nanoseconds).inWhole(CalendarUnit.HOUR))
+        assertEquals(-1L, ((-1).hours + 1.nanoseconds).inWhole(CalendarUnit.HOUR))
+        assertEquals(0L, (-0.0).asSeconds().inWhole(CalendarUnit.SECOND))
+    }
+
+    @Test
+    fun testInWholeFloorsPositiveDurationsAtTheBoundaries() {
+        assertEquals(0L, 1.nanoseconds.inWhole(CalendarUnit.SECOND))
+        assertEquals(0L, (1.seconds - 1.nanoseconds).inWhole(CalendarUnit.SECOND))
+        assertEquals(1L, 1.seconds.inWhole(CalendarUnit.SECOND))
+        assertEquals(1L, (1.seconds + 1.nanoseconds).inWhole(CalendarUnit.SECOND))
+        assertEquals(0L, (1.days - 1.nanoseconds).inWhole(CalendarUnit.DAY))
+        assertEquals(1L, 1.days.inWhole(CalendarUnit.DAY))
+    }
+
+    // Past about 146 years a Duration keeps milliseconds, not nanoseconds; the floor stays
+    // exact there, and an infinite duration saturates as the standard inWhole… properties do.
+    @Test
+    fun testInWholeOfLargeAndInfiniteDurations() {
+        assertEquals(300L, 300.years.inWhole(CalendarUnit.YEAR))
+        assertEquals(-300L, (-300).years.inWhole(CalendarUnit.YEAR))
+        assertEquals(-301L, ((-300).years - 1.milliseconds).inWhole(CalendarUnit.YEAR))
+        assertEquals(299L, (300.years - 1.milliseconds).inWhole(CalendarUnit.YEAR))
+        assertEquals(Long.MAX_VALUE, Duration.INFINITE.inWhole(CalendarUnit.SECOND))
+        assertEquals(Long.MIN_VALUE, (-Duration.INFINITE).inWhole(CalendarUnit.YEAR))
+    }
+
+    // readable and digitalDuration read the absolute value, so flooring a negative inWhole
+    // does not move them: they still round toward zero.
+    @Test
+    fun testReadingsOfSubMillisecondNegativeDurationsRoundTowardZero() {
+        assertEquals("0 seconds", (-1).nanoseconds.readable())
+        assertEquals("0sec", (-1).nanoseconds.readable(abbreviated = true))
+        assertEquals("-1 second", ((-1).seconds - 1.nanoseconds).readable())
+        assertEquals("-1 hour", ((-1).hours - 1.nanoseconds).readable())
+        assertEquals("00:00", (-1).nanoseconds.digitalDuration())
+        assertEquals("-00:01", ((-1).seconds - 1.nanoseconds).digitalDuration())
     }
 
     @Test

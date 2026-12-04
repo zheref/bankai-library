@@ -149,6 +149,9 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   never reads "0 months" or "0 years". A negative duration reads as one `-` before the
   reading of its absolute value, and only when the count is above 0 (`readable()` →
   "-1 minute", `digitalDuration()` → "-01:05"), never a sign on every field ("-1:-5").
+  `inWhole(unit)` is TypeScript's `convert()`: it floors, exactly, at the duration's
+  full precision (`(-1).nanoseconds.inWhole(CalendarUnit.SECOND)` is `-1`), and an
+  infinite duration saturates as the standard `inWhole…` properties do.
   In the repository, `onlyLocally` skips the remotes, a repository without remotes
   completes, a failed retrieve or pull stops the fetch, `save` honours `attemptPush`, and
   the local source's list is never mutated.

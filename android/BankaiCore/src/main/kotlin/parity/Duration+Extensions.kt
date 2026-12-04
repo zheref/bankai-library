@@ -22,9 +22,28 @@ public enum class CalendarUnit(
     YEAR("year", "yr.", 365 * DAY.milliseconds),
 }
 
-/** The whole number of [unit]s in this duration, rounded down. */
-public fun Duration.inWhole(unit: CalendarUnit): Long =
-    Math.floorDiv(inWholeMilliseconds, unit.milliseconds)
+/**
+ * The whole number of [unit]s in this duration, rounded down (toward negative infinity),
+ * exactly, at the duration's full precision: `(-1).nanoseconds.inWhole(CalendarUnit.SECOND)`
+ * is `-1`, and one nanosecond below minus one second is `-2`. This is the TypeScript
+ * package's `convert()`, which floors.
+ *
+ * An infinite duration is [Long.MAX_VALUE] or [Long.MIN_VALUE] by its sign, as the standard
+ * `inWhole…` properties saturate. [readable] reads the absolute value, so its count rounds
+ * toward zero instead.
+ */
+public fun Duration.inWhole(unit: CalendarUnit): Long {
+    if (isInfinite()) return if (isPositive()) Long.MAX_VALUE else Long.MIN_VALUE
+    // Every unit is a whole number of seconds. The whole seconds, truncated toward zero, fit
+    // in a Long for every finite duration; what truncation dropped is under one second and
+    // carries the duration's sign, so it only matters when it is negative and the truncated
+    // seconds sit exactly on a unit boundary.
+    val unitSeconds = unit.milliseconds / 1_000
+    val wholeSeconds = inWholeSeconds
+    val units = Math.floorDiv(wholeSeconds, unitSeconds)
+    val belowWholeSeconds = this < wholeSeconds.toDuration(DurationUnit.SECONDS)
+    return if (belowWholeSeconds && Math.floorMod(wholeSeconds, unitSeconds) == 0L) units - 1 else units
+}
 
 /**
  * A human-readable duration: `10.minutes.readable()` → `"10 minutes"`,
