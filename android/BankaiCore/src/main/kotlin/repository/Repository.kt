@@ -150,15 +150,20 @@ public class Repository<V : Traceable<*>, F : Filter>(
      * [ThreadDeath] or a [LinkageError]), which propagates as it is.
      *
      * **Cancellation** rolls nothing back. Each step is committed once its source
-     * returns, so when the calling coroutine is cancelled mid-save:
+     * returns, and the caller's activity is checked before the local store, after it and
+     * after each push, so when the calling coroutine is cancelled:
+     * - before `save` is called, nothing is stored or pushed;
      * - during [LocalDataSource.store], the local source sees the cancellation, and
      *   whether it kept anything is up to it; nothing is pushed;
      * - during a remote's [RemoteDataSource.push], the local store and every remote
      *   before it are committed, that remote sees the cancellation and decides what it
      *   applied, and the remotes after it are never pushed.
      *
+     * A source that ignores the cancellation and returns normally (an atomic write in
+     * `NonCancellable`, say) has committed its step, and the save stops right after it.
      * Either way `save` ends with the calling coroutine's own [CancellationException],
-     * never a [RepoSyncError] and never what the source threw: a source that answers the
+     * even after the last step, never a normal return, never a [RepoSyncError] and never
+     * what the source threw: a source that answers the
      * cancellation with another exception (an `IOException` from a closed socket, say)
      * has it attached to that cancellation as suppressed. Save again to bring the
      * remaining remotes up to date.
@@ -168,6 +173,9 @@ public class Repository<V : Traceable<*>, F : Filter>(
      * and the remotes before it stay committed, and the remotes after it are not pushed.
      */
     public suspend fun save(items: List<V>, attemptPush: Boolean = true) {
+        // A source can return normally after the caller was cancelled (an atomic write in
+        // NonCancellable, say): these checks stop the save there, and end it cancelled.
+        currentCoroutineContext().ensureActive()
         try {
             local.store(items)
         } catch (error: Throwable) {
@@ -175,6 +183,7 @@ public class Repository<V : Traceable<*>, F : Filter>(
             rethrowIfCancelled(error)
             throw RepoSyncError.FailedStoring(error)
         }
+        currentCoroutineContext().ensureActive()
         if (!attemptPush) return
         for (remote in remoteSources) {
             try {
@@ -184,6 +193,7 @@ public class Repository<V : Traceable<*>, F : Filter>(
                 rethrowIfCancelled(error)
                 throw RepoSyncError.FailedPushing(error)
             }
+            currentCoroutineContext().ensureActive()
         }
     }
 }

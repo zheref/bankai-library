@@ -15,6 +15,11 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
@@ -326,6 +331,73 @@ class RepositoryTests {
         assertEquals(emptyList(), last.pushed)
         assertIs<CancellationException>(thrown)
         assertTrue(saving.isCancelled)
+    }
+
+    // A source that commits atomically and returns normally although the caller was
+    // cancelled meanwhile (a write in NonCancellable, say): what it committed stays, no
+    // later remote is pushed, and save still ends with the caller's cancellation instead of
+    // returning, whichever step saw it, the last one included.
+    @Test
+    fun testACancelledSavePushesToNoFurtherRemoteWhenASourceReturnsNormally() = runTest {
+        val moss = listOf(TestObject(9, "Moss"))
+        suspend fun committingThenCancelled(commit: () -> Unit) {
+            val caller = currentCoroutineContext().job
+            withContext(NonCancellable) { commit(); caller.cancel() }
+        }
+        suspend fun saving(repository: Repository<TestObject, TestFilter>, attemptPush: Boolean = true): Throwable? {
+            var thrown: Throwable? = null
+            val job = launch {
+                try { repository.save(moss, attemptPush) } catch (error: Throwable) { thrown = error; throw error }
+            }
+            job.join()
+            assertTrue(job.isCancelled)
+            return thrown
+        }
+
+        // The local store returns normally after the cancellation: nothing is pushed.
+        val atomicStore = object : LocalDataSource<TestObject, TestFilter> {
+            val stored = mutableListOf<TestObject>()
+            override suspend fun store(items: List<TestObject>) = committingThenCancelled { stored += items }
+            override suspend fun retrieve(filter: TestFilter?): List<TestObject> = emptyList()
+        }
+        val never = FakeRemote("never", emptyList())
+        assertIs<CancellationException>(saving(Repository(atomicStore, listOf(never))))
+        assertEquals(moss, atomicStore.stored)
+        assertEquals(emptyList(), never.pushed)
+        assertIs<CancellationException>(saving(Repository(atomicStore), attemptPush = false))
+
+        // A remote's push returns normally after the cancellation: the ones before it and
+        // it stay committed, the ones after it are never pushed.
+        val store = FakeLocal(emptyList())
+        val first = FakeRemote("first", emptyList())
+        val atomicPushes = mutableListOf<TestObject>()
+        val atomic = remote(push = { committingThenCancelled { atomicPushes += moss } })
+        val last = FakeRemote("last", emptyList())
+        assertIs<CancellationException>(saving(Repository(store, listOf(first, atomic, last))))
+        assertEquals(moss, store.stored)
+        assertEquals(moss, first.pushed)
+        assertEquals(moss, atomicPushes)
+        assertEquals(emptyList(), last.pushed)
+
+        // The last remote: save does not return normally either.
+        assertIs<CancellationException>(saving(Repository(FakeLocal(emptyList()), listOf(atomic))))
+    }
+
+    // A save called from an already-cancelled coroutine writes nothing.
+    @Test
+    fun testASaveFromACancelledCoroutineStoresNothing() = runTest {
+        val store = FakeLocal(emptyList())
+        val api = FakeRemote("api", emptyList())
+        var thrown: Throwable? = null
+        val job = launch {
+            currentCoroutineContext().cancel()
+            try { Repository(store, listOf(api)).save(listOf(TestObject(9, "Moss"))) } catch (error: Throwable) { thrown = error; throw error }
+        }
+        job.join()
+
+        assertIs<CancellationException>(thrown)
+        assertEquals(emptyList(), store.stored)
+        assertEquals(emptyList(), api.pushed)
     }
 
     // A source that turns its cancellation into an I/O failure, as a socket closed under it
