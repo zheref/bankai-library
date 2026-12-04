@@ -69,3 +69,16 @@ All notable changes to `io.zheref.bankai.core:BankaiCore` and
 - Calling a store's unsubscribe function a second time is a no-op. It used to throw
   `IndexOutOfBoundsException` (`removeAt(-1)`), or remove another registration of the
   same listener; this applied to every store variant.
+- `createSameThreadEnforcedStore` (and its typed variant) now refuses another thread
+  everywhere it hands out the store: the store middleware receives, the `dispatch` and
+  `getState` a thunk receives, and every unsubscribe function `subscribe` returns. Each
+  used to run unchecked, so a middleware or thunk that kept them, or a caller that
+  unsubscribed from another thread, could use the non-thread-safe store concurrently.
+- `createSameThreadEnforcedStore` compares the creating `Thread` by identity instead of by
+  name. A second thread given the same name used to pass the check, and renaming the
+  creating thread used to lock it out of its own store.
+- `createFlow` (BankaiUDF) no longer drops values. It sent with `trySend` into
+  `callbackFlow`'s default buffer of 64 and ignored the result, so a fast producer lost
+  values and could still complete normally. The buffer is now unlimited (no value is lost;
+  memory grows while the collector lags), and a value sent after the flow has ended is
+  dropped on purpose. The signature is unchanged.
