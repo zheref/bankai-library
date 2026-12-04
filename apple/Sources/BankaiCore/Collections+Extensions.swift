@@ -19,6 +19,18 @@ extension Array {
     }
 }
 
+extension Array {
+    /// A new array with this array's elements followed by `list`'s. Neither array changes.
+    public func plusElements(of list: [Element]) -> [Element] {
+        self + list
+    }
+}
+
+/// A new array with the elements of every list, in the order the lists were passed.
+public func listMixing<Element>(_ lists: [Element]...) -> [Element] {
+    lists.flatMap { $0 }
+}
+
 extension Array where Element: Comparable {
     
     public func bisect(given: (Element) -> Bool) -> (matching: [Element], nonMatching: [Element]) {
