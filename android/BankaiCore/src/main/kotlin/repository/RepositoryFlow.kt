@@ -1,15 +1,14 @@
 package io.zheref.bankai.core.repository
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -90,6 +89,13 @@ public interface SnapshotReceiver<in T> {
  * [RepoSyncError.FailedRetrieving] (or with the [RepoSyncError] it threw), except a
  * fatal JVM error (a [VirtualMachineError], a [ThreadDeath] or a [LinkageError]), which
  * is not wrapped and propagates out of the collection as it is.
+ *
+ * Whether a [kotlinx.coroutines.CancellationException] escaping the body is a failure is
+ * decided by the collection, not by the exception's type: when the collector was
+ * cancelled, the collection ends with the collector's own cancellation and nothing is
+ * reported; while the collection is still active (a body that cancelled only its own
+ * coroutine, or a timeout of its own) it fails the run with
+ * [RepoSyncError.FailedRetrieving].
  *
  * @property onlyLocalExpected Whether a run completes right after its local snapshot.
  */
@@ -177,6 +183,7 @@ public class RepositoryFlow<T>(
      */
     public fun snapshots(): Flow<RepoSnapshot<T>> = flow {
         coroutineScope {
+            val collection = this
             val events = Channel<Event<T>>(Channel.UNLIMITED)
             val receiver = ChannelReceiver(events, onlyLocalExpected)
             val producer = launch {
@@ -185,8 +192,13 @@ public class RepositoryFlow<T>(
                     receiver.giveUp()
                 } catch (error: Throwable) {
                     rethrowIfFatal(error)
-                    // Our own cancellation: the collector has gone, nothing to report.
-                    if (error is CancellationException) ensureActive()
+                    // The collection itself was cancelled: the collector ends with its own
+                    // cancellation, so there is nothing to report, and nothing to rethrow
+                    // that could replace that cancellation.
+                    if (!collection.isActive) return@launch
+                    // Anything else, a CancellationException included (a body that cancelled
+                    // only its own coroutine, or its own timeout), is the body failing: left
+                    // unreported, it would keep the collector waiting on an open channel.
                     receiver.fail(error as? RepoSyncError ?: RepoSyncError.FailedRetrieving(error))
                 }
             }

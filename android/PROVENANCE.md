@@ -174,7 +174,9 @@ and `RepositoryFlowTests.swift`) and add coverage for the rest.
   as the Swift and TypeScript ones do.
 - **Cancellation is never a `RepoSyncError`.** In `RepositoryFlow`, the collector's own
   cancellation is never wrapped; any other exception escaping the body (a timeout
-  included) fails the run. `Repository` decides by the caller's state, not the
+  included) fails the run, and so does the `CancellationException` of a body that
+  cancelled only its own coroutine, which would otherwise leave the collector waiting:
+  the collection's state decides, not the exception's type. `Repository` decides by the caller's state, not the
   throwable's type: anything a source throws while the fetch or save is still active (an
   `Error` such as `NotImplementedError`, or the source's own `withTimeout`) is wrapped as
   that step's `RepoSyncError` (`FailedPulling` for a remote that times out). Once the

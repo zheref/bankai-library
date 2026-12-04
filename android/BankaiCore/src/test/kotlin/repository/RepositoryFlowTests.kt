@@ -3,10 +3,15 @@ package repository
 import io.zheref.bankai.core.repository.RepoSnapshot
 import io.zheref.bankai.core.repository.RepoSyncError
 import io.zheref.bankai.core.repository.RepositoryFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.retry
@@ -17,6 +22,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -287,6 +293,55 @@ class RepositoryFlowTests {
         val flow = RepositoryFlow<Int> { withTimeout(5) { delay(10) } }
 
         assertEquals(listOf("Failure"), collect(flow).kinds())
+    }
+
+    // A body that cancels its own coroutine, not the collector, and then suspends: that is
+    // the body failing, so the run fails instead of leaving the collector waiting forever.
+    // The timeout turns a regression into a failure instead of a hang.
+    @Test
+    fun testABodyThatCancelsOnlyItselfFailsTheRunInsteadOfHanging() = runTest {
+        val flow = RepositoryFlow<Int> { receiver ->
+            receiver.sendLocal(1)
+            currentCoroutineContext().cancel()
+            awaitCancellation()
+        }
+
+        val received = mutableListOf<RepoSnapshot<Int>>()
+        val thrown = withTimeoutOrNull(1_000) { runCatching { flow.snapshots().toList(received) }.exceptionOrNull() }
+        val error = assertIs<RepoSyncError.FailedRetrieving>(thrown, "the collection hung or did not fail")
+        assertIs<CancellationException>(error.originalError)
+        assertEquals(listOf<RepoSnapshot<Int>>(RepoSnapshot.Local(1)), received)
+
+        val failures = mutableListOf<RepoSyncError>()
+        var duringFailure: Boolean? = null
+        val job = flow.onFailure { failures += it; duringFailure = flow.hasCompleted }.run(this)
+        assertTrue(withTimeoutOrNull(1_000) { job.join() } != null, "the run hung")
+        assertIs<RepoSyncError.FailedRetrieving>(failures.single())
+        assertEquals(true, duringFailure)
+        assertFalse(job.isCancelled)
+    }
+
+    // The collector's own cancellation is still never reported as a failure, even when the
+    // body answers it with another exception.
+    @Test
+    fun testCancellingTheCollectorIsNeverAFailure() = runTest {
+        val flow = RepositoryFlow<Int> { receiver ->
+            receiver.sendLocal(1)
+            try { awaitCancellation() } catch (cancelled: CancellationException) { throw IllegalStateException("closed") }
+        }
+        val failures = mutableListOf<RepoSyncError>()
+        var thrown: Throwable? = null
+        val collecting = launch {
+            try { flow.snapshots().collect {} } catch (error: Throwable) { thrown = error; throw error }
+        }
+        val running = flow.onFailure { failures += it }.run(this)
+        advanceUntilIdle()
+        collecting.cancelAndJoin()
+        running.cancelAndJoin()
+
+        assertIs<CancellationException>(thrown)
+        assertTrue(collecting.isCancelled && running.isCancelled)
+        assertEquals(emptyList(), failures)
     }
 
     @Test
