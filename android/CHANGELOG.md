@@ -1,0 +1,52 @@
+# Changelog — Android / JVM package
+
+All notable changes to `io.zheref.bankai.core:BankaiCore` and
+`io.zheref.bankai.udf:BankaiUDF`. Tags are `android/vX.Y.Z`.
+
+## [Unreleased]
+
+### Added
+
+- `BankaiCore` and `BankaiUDF`, seeded from zheref/BankaiAndroid@abe302d, built as one
+  Gradle build with `maven-publish` (see PROVENANCE.md). Proposed first release:
+  `android/v0.1.0`.
+
+### Changed
+
+- `BankaiUDF` now declares `BankaiCore` as a runtime dependency (it was `compileOnly` in
+  the seed).
+- `kotlinx-datetime` (BankaiCore) and `kotlinx-coroutines-core` (BankaiUDF) are now `api`
+  (POM `compile` scope), because their types are part of the public API.
+- Remote publishing is opt-in: the `GitHubPackages` repository is registered only with
+  `-PpublishRemote=true` as well as `GITHUB_ACTOR` and `GITHUB_TOKEN`, so credentials in
+  the environment no longer make `./gradlew publish` live. `publishToMavenLocal` is
+  unchanged.
+- Every published jar (binary, sources, javadoc) now carries the repository `LICENSE` and
+  `NOTICE.md` in `META-INF/`.
+- **Breaking for callers outside a coroutine:** `ZSubjectOf<T>.send(value)` (BankaiUDF) is
+  now a `suspend` function (see *Fixed*); it used to compile anywhere and do nothing.
+- The deprecated `ReducerForActionType` alias's quick fix now imports this package's
+  `TypedReducer` instead of the upstream `org.reduxkotlin` one.
+
+### Fixed
+
+- `ZSubjectOf<T>.send(value)` (BankaiUDF) now emits the value. It was `= this::emit`,
+  which returned a function reference and emitted nothing; it is now a `suspend` function.
+- `Instant.endOfDay(timeZone)` (BankaiCore) converts 23:59:59 back to an instant in the
+  given `timeZone`, not the system default.
+- Calling a store's unsubscribe function a second time is a no-op. It used to throw
+  `IndexOutOfBoundsException` (`removeAt(-1)`), or remove another registration of the
+  same listener; this applied to every store variant.
+- `createSameThreadEnforcedStore` (and its typed variant) now refuses another thread
+  everywhere it hands out the store: the store middleware receives, the `dispatch` and
+  `getState` a thunk receives, and every unsubscribe function `subscribe` returns. Each
+  used to run unchecked, so a middleware or thunk that kept them, or a caller that
+  unsubscribed from another thread, could use the non-thread-safe store concurrently.
+- `createSameThreadEnforcedStore` compares the creating `Thread` by identity instead of by
+  name. A second thread given the same name used to pass the check, and renaming the
+  creating thread used to lock it out of its own store.
+- `createFlow` (BankaiUDF) no longer drops values. It sent with `trySend` into
+  `callbackFlow`'s default buffer of 64 and ignored the result, so a fast producer lost
+  values and could still complete normally. The buffer is now unlimited (no value is lost;
+  memory grows while the collector lags), and a value sent after the flow has ended is
+  dropped on purpose. The signature is unchanged.
