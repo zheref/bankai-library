@@ -31,6 +31,9 @@ subprojects {
     extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension> {
         // Aligned with Android consumers (JDK 17): class files at version 61.
         jvmToolchain(17)
+        // Strict explicit-API mode: every public declaration states its visibility (and
+        // return type), so nothing joins the published API by default.
+        explicitApi()
     }
 
     extensions.configure<JavaPluginExtension> {

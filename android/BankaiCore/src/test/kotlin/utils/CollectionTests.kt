@@ -2,6 +2,9 @@ package utils
 
 import org.junit.Assert
 import kotlin.test.Test
+import io.zheref.bankai.core.utils.Bisection
+import io.zheref.bankai.core.utils.bisect
+import io.zheref.bankai.core.utils.first
 import io.zheref.bankai.core.utils.listMixing
 import io.zheref.bankai.core.utils.plusElementsOf
 
@@ -53,6 +56,26 @@ class CollectionTests {
                 .toTypedArray(),
             mixedList.toTypedArray()
         )
+    }
+
+    @Test
+    fun testFirstN() {
+        val list = listOf(1, 2, 3)
+
+        Assert.assertEquals(listOf(1, 2), list.first(2))
+        Assert.assertEquals(listOf(1, 2, 3), list.first(3))
+        Assert.assertEquals(listOf(1, 2, 3), list.first(5))
+        Assert.assertEquals(emptyList<Int>(), list.first(0))
+        Assert.assertEquals(emptyList<Int>(), list.first(-1))
+    }
+
+    @Test
+    fun testBisect() {
+        val bisection = listOf(1, 2, 3, 4, 5).bisect { it % 2 == 0 }
+
+        Assert.assertEquals(listOf(2, 4), bisection.matching)
+        Assert.assertEquals(listOf(1, 3, 5), bisection.nonMatching)
+        Assert.assertEquals(Bisection(emptyList(), emptyList<Int>()), emptyList<Int>().bisect { true })
     }
 
     @Test

@@ -16,14 +16,14 @@ public typealias ZFuture<T> = suspend () -> T
 // Void to 1..* values
 public typealias ZYielderOf<T, E> = ((Result<T, E>) -> Void) -> Void
 
-data class ZBinding<T>(
+public data class ZBinding<T>(
     val get: () -> T,
     var set: (T) -> Unit
 ) {
-    val current get(): T = get()
+    public val current: T get() = get()
 
-    companion object {
-        fun <T> create(initialValue: T): ZBinding<T> {
+    public companion object {
+        public fun <T> create(initialValue: T): ZBinding<T> {
             var value = initialValue
             return ZBinding(
                 get = { value },
@@ -31,7 +31,7 @@ data class ZBinding<T>(
             )
         }
 
-        fun <T> constant(value: T): ZBinding<T>
+        public fun <T> constant(value: T): ZBinding<T>
             = ZBinding(
                 get = { value },
                 set = { _ -> }
